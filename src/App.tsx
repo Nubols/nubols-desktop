@@ -11,7 +11,7 @@ import { UpdateNotice } from './components/UpdateNotice'
 import { UpdatesDialog } from './components/UpdatesPanel'
 import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable } from '@nebula/runtime-ui'
-import { createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
+import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
 import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
@@ -20,6 +20,13 @@ import { localUsageDataSource } from './runtime/usageDataSource'
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
 const DesktopTerminal = lazy(() => import('./components/workspace/DesktopTerminal').then(module => ({ default: module.DesktopTerminal })))
 const runtimeBaseUrl = import.meta.env.VITE_NUBOLS_API_BASE?.replace(/\/$/, '') || '/api'
+
+/** The runtime this window waits for: resolved once it answers /health. */
+function startupGate(attempt: number) {
+  let resolve!: (transport: RuntimeTransport) => void
+  const promise = new Promise<RuntimeTransport>(done => { resolve = done })
+  return { attempt, resolve, transport: createDeferredRuntimeTransport(promise) }
+}
 
 interface AppProps {
   startupError?: string
@@ -50,7 +57,12 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     () => desktopTransport ?? suppliedTransport ?? createLocalRuntimeTransport({ origin: runtimeBaseUrl }),
     [desktopTransport, suppliedTransport],
   )
-  const usageDataSource = useMemo(() => localUsageDataSource(transport), [transport])
+  // The workspace mounts at once on a transport that waits for the runtime:
+  // while Nubols starts it shows its own loading skeletons, then fills in.
+  // A retry after a failed start mounts it again on a new gate.
+  const [startup, setStartup] = useState(() => startupGate(0))
+  useEffect(() => { if (runtimeState === 'ready' && !runtimeError) startup.resolve(transport) }, [runtimeState, runtimeError, transport, startup])
+  const usageDataSource = useMemo(() => localUsageDataSource(startup.transport), [startup])
 
   useEffect(() => {
     if (!desktop || suppliedTransport) return
@@ -80,6 +92,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   const retryRuntime = useCallback(async () => {
     setRuntimeState('checking')
+    setStartup(current => startupGate(current.attempt + 1))
     if (desktop) {
       try {
         setDesktopTransport(await configureDesktopRuntime())
@@ -102,7 +115,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   return (
     <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: workspaceTools ? 1 : 0 }) : undefined}>
-      {desktop && <DesktopTitleBar chrome={chrome} workspaceTools={workspaceTools} dragRegion={choosingEnvironment || availability !== 'ready'} />}
+      {desktop && <DesktopTitleBar chrome={chrome} workspaceTools={workspaceTools} dragRegion={choosingEnvironment || availability === 'unavailable'} />}
       {desktop && <UpdateNotice />}
       {updatesOpen && <UpdatesDialog onClose={() => setUpdatesOpen(false)} />}
       {backgroundVisible && <NebulaBackground fade={0} variant="classic" palette="graphite" resolutionScale={0.5} />}
@@ -122,16 +135,17 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
         <div className="w-full max-w-lg rounded-[var(--radius-surface)] bg-[var(--color-surface-overlay)] p-5">
           <WslEnvironmentSettings onApplied={environmentApplied} onClose={needsEnvironment ? undefined : () => setEnvironmentOpen(false)} />
         </div>
-      </div> : availability === 'ready' ? (
+      </div> : availability !== 'unavailable' ? (
         <Suspense fallback={<div className="relative z-[2] h-[var(--runtime-viewport-height,100dvh)] w-full bg-transparent" />}>
           <WorkspaceApp
+            key={startup.attempt}
             additionalSettingsSections={windowsWsl ? [{
               id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
             }] : undefined}
             enableWelcome={desktop}
             {...workspaceProps}
-            transport={transport}
+            transport={startup.transport}
             identityMenuItems={desktop ? [{ label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setEnvironmentOpen(true) }] : [])] : undefined}
             externalNavigation={desktop ? [{
               id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={13} />,
@@ -147,9 +161,9 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
           />
         </Suspense>
       ) : (
-        availability !== 'checking' && isWslMissing(runtimeError)
+        isWslMissing(runtimeError)
           ? <WslSetup error={runtimeError ?? ''} onRetry={retryRuntime} />
-          : <RuntimeUnavailable checking={availability === 'checking'} onRetry={retryRuntime} error={runtimeError}
+          : <RuntimeUnavailable checking={false} onRetry={retryRuntime} error={runtimeError}
               actions={windowsWsl ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Linux environment</Button> : undefined} />
       )}
     </div>
