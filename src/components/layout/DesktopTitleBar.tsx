@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Maximize2, Minimize2, Minus, PanelLeft, X } from 'lucide-react'
+import { Maximize2, Minimize2, Minus, PanelLeft, Server, X } from 'lucide-react'
 import type { WindowChrome } from '@nebula/runtime-ui'
 
 /**
@@ -8,7 +8,7 @@ import type { WindowChrome } from '@nebula/runtime-ui'
  * `controls-right` (Windows, Linux) draws minimize, maximize and close;
  * `controls-left` (macOS) leaves the system buttons to the OS and keeps clear of them.
  */
-export function DesktopTitleBar({ chrome = 'controls-right', workspaceTools, dragRegion = true }: { chrome?: WindowChrome; workspaceTools?: { open: boolean; toggle: () => void } | null; dragRegion?: boolean }) {
+export function DesktopTitleBar({ chrome = 'controls-right', workspaceTools, dragRegion = true, remote, onConnect }: { remote?: { name: string; address: string; workspace: string } | null; onConnect?: () => void; chrome?: WindowChrome; workspaceTools?: { open: boolean; toggle: () => void } | null; dragRegion?: boolean }) {
   const drawControls = chrome === 'controls-right'
   const [maximized, setMaximized] = useState(false)
   const [error, setError] = useState('')
@@ -50,9 +50,11 @@ export function DesktopTitleBar({ chrome = 'controls-right', workspaceTools, dra
     <header data-runtime-window-chrome className="pointer-events-none fixed inset-x-0 top-0 z-[130] flex h-9 select-none items-center bg-transparent text-[var(--color-text-primary)]">
       {/* The ready workspace supplies pane-local drag regions that exclude its sidebar. */}
       <div data-tauri-drag-region className={`desktop-caption-drag-region ${dragRegion ? 'pointer-events-auto' : 'pointer-events-none'} flex h-full min-w-0 flex-1 items-center ${drawControls ? 'px-4' : 'pl-20 pr-4'}`}>
+        {remote && <button type="button" onClick={onConnect} className="pointer-events-auto absolute left-1/2 max-w-[42vw] -translate-x-1/2 truncate rounded-full bg-[var(--color-surface-overlay)] px-3 py-1 text-xs shadow-sm" title={remote.address}>{remote.address}{remote.workspace && ' · ' + remote.workspace}</button>}
         {error && <span role="alert" className="pointer-events-none truncate text-xs">{error}</span>}
       </div>
       <div className="app-heading-blob desktop-window-controls pointer-events-auto flex h-full shrink-0">
+      {onConnect && <button type="button" aria-label="Runtime connections" title={remote ? [remote.name, remote.address, remote.workspace].join(' · ') : 'Runtime connections · This computer'} onClick={onConnect} className="desktop-window-button"><Server size={15} /></button>}
       {workspaceTools && <button type="button" aria-label={workspaceTools.open ? 'Close workspace tools' : 'Open workspace tools'} aria-expanded={workspaceTools.open} title="Workspace tools" className="desktop-window-button" onClick={workspaceTools.toggle}><PanelLeft size={14} className="rotate-180" /></button>}
       {drawControls && <>
         <button type="button" aria-label="Minimize window" title="Minimize" className="desktop-window-button" onClick={() => { void act('minimize') }}><Minus size={15} /></button>
