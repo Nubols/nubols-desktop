@@ -7,7 +7,10 @@ Your workspace and provider credentials stay on the selected runtime.
 ## Runtime connections
 
 Use the server icon in the title bar to select **This computer** or save
-a connection. The current server appears in the title bar while connected.
+a connection. The composer shows the active runtime. Click that label to
+manage connections. Sessions from connected runtimes appear together in
+the sidebar, grouped by runtime. Selecting a session switches to its owner.
+Use **Disconnect** beside a runtime to close just that connection.
 
 - For SSH, enter `user@server` and an optional remote folder. First verify
   the host with OpenSSH and set up key-based login. Windows uses the selected

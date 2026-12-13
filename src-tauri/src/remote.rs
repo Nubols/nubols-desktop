@@ -12,7 +12,6 @@ use tauri::{ipc::Channel, State};
 use tokio::sync::oneshot;
 
 struct Active {
-    id: String,
     client: Client,
     base: String,
     token: String,
@@ -30,7 +29,7 @@ struct CloudLogin {
 
 #[derive(Default)]
 struct ConnectionsInner {
-    active: Option<Active>,
+    active: HashMap<String, Active>,
     cloud: Option<CloudLogin>,
 }
 
@@ -150,7 +149,6 @@ async fn verify_and_activate(
     }
     let id = super::random_token();
     let next = Active {
-        id: id.clone(),
         client,
         base,
         token,
@@ -162,7 +160,7 @@ async fn verify_and_activate(
         .lock()
         .map_err(|_| "Connection unavailable.")?
         .active
-        .replace(next);
+        .insert(id.clone(), next);
     drop(previous);
     Ok(Connected { id, workspace })
 }
@@ -220,7 +218,10 @@ pub async fn start_cloud_login(state: State<'_, Connections>) -> Result<CloudCha
         .filter(|value| valid_user_code(value))
         .ok_or("Invalid device code.")?
         .to_string();
-    let expires_in = challenge["expires_in"].as_u64().unwrap_or(300).clamp(30, 600);
+    let expires_in = challenge["expires_in"]
+        .as_u64()
+        .unwrap_or(300)
+        .clamp(30, 600);
     let interval = challenge["interval"].as_u64().unwrap_or(3).clamp(2, 30);
     let login_id = super::random_token();
     state
@@ -320,18 +321,30 @@ pub fn cancel_cloud_login(state: State<'_, Connections>, login_id: String) {
 }
 
 impl Connections {
+    fn disconnect(&self, id: &str) -> Result<(), String> {
+        // Drop the tunnel and its cancellation senders outside the registry lock.
+        let old = self
+            .0
+            .lock()
+            .map_err(|_| "Connection unavailable.")?
+            .active
+            .remove(id);
+        drop(old);
+        Ok(())
+    }
+
     pub fn close(&self) {
         let old = self.0.lock().ok().and_then(|mut inner| {
             inner.cloud = None;
-            inner.active.take()
+            Some(std::mem::take(&mut inner.active))
         });
         drop(old);
     }
 }
 
 #[tauri::command]
-pub fn disconnect_remote(state: State<'_, Connections>) {
-    state.close();
+pub fn disconnect_remote(state: State<'_, Connections>, id: String) -> Result<(), String> {
+    state.disconnect(&id)
 }
 
 #[derive(Deserialize)]
@@ -374,7 +387,7 @@ fn endpoint(base: &str, path: &str) -> Result<Url, String> {
 
 fn cancel(state: &Connections, id: &str, request: &str) {
     if let Ok(mut inner) = state.0.lock() {
-        if let Some(active) = inner.active.as_mut().filter(|a| a.id == id) {
+        if let Some(active) = inner.active.get_mut(id) {
             active.pending.remove(request);
         }
     }
@@ -442,8 +455,7 @@ pub async fn remote_request(
         let mut inner = state.0.lock().map_err(|_| "Connection unavailable.")?;
         let active = inner
             .active
-            .as_mut()
-            .filter(|a| a.id == input.id)
+            .get_mut(&input.id)
             .ok_or("Connection closed.")?;
         let method = Method::from_bytes(input.method.as_bytes()).map_err(|_| "Invalid request.")?;
         if !matches!(
@@ -490,6 +502,40 @@ pub async fn remote_request(
 mod tests {
     use super::*;
     #[test]
+    fn disconnect_is_scoped_to_one_runtime() {
+        let state = Connections::default();
+        let mut pending = Vec::new();
+        for id in ["one", "two"] {
+            let (tx, rx) = oneshot::channel();
+            pending.push(rx);
+            state.0.lock().unwrap().active.insert(
+                id.into(),
+                Active {
+                    client: Client::new(),
+                    base: String::new(),
+                    token: String::new(),
+                    _tunnel: None,
+                    pending: HashMap::from([("same".into(), tx)]),
+                },
+            );
+        }
+        state.disconnect("one").unwrap();
+        assert_eq!(
+            pending[0].try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        );
+        assert_eq!(
+            pending[1].try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+        state.close();
+        assert_eq!(
+            pending[1].try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        );
+    }
+
+    #[test]
     fn only_https_origins_and_relative_paths() {
         for value in [
             "http://host",
@@ -512,7 +558,14 @@ mod tests {
     fn cloud_device_validation_and_runtime_paths() {
         assert!(valid_user_code("ABCD-EFGH"));
         assert!(valid_user_code("2345-6789"));
-        for bad in ["", "ABCD-EFG", "ABCDEFGH", "abcd-efgh", "ABCD-EFG0", "ABCD-EFGI"] {
+        for bad in [
+            "",
+            "ABCD-EFG",
+            "ABCDEFGH",
+            "abcd-efgh",
+            "ABCD-EFG0",
+            "ABCD-EFGI",
+        ] {
             assert!(!valid_user_code(bad));
         }
         assert!(valid_workspace_id("ws_123-abc"));

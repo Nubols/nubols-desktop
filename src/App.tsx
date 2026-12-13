@@ -36,6 +36,8 @@ interface AppProps {
 export default function App({ transport: suppliedTransport, workspaceProps, startupError }: AppProps) {
   const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
   const [remote, setRemote] = useState<Remote | null>(null)
+  const [connected, setConnected] = useState<Remote[]>([])
+  const [selectedChat, setSelectedChat] = useState<string | null>(null)
   const [connectionsOpen, setConnectionsOpen] = useState(false)
   const chrome = desktopWindowChrome()
   const windowsWsl = desktop && !remote && navigator.userAgent.includes('Windows')
@@ -51,14 +53,19 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const needsEnvironment = windowsWsl && Boolean(runtimeError?.startsWith(WSL_SELECTION_REQUIRED))
   const choosingEnvironment = windowsWsl && (environmentOpen || needsEnvironment)
   const availability = runtimeError ? 'unavailable' : runtimeState
-  const transport = useMemo(
+  const localTransport = useMemo(
     () => desktopTransport ?? suppliedTransport ?? createLocalRuntimeTransport({ origin: runtimeBaseUrl }),
     [desktopTransport, suppliedTransport],
   )
+  const runtimes = useMemo(() => [
+    ...(desktopTransport || suppliedTransport ? [{ id: 'local', label: 'Local', transport: localTransport }] : []),
+    ...connected.map(item => ({ id: item.id, label: item.name, transport: remoteTransport(item.id) })),
+  ], [connected, desktopTransport, suppliedTransport, localTransport])
+  const transport = useMemo(() => remote ? remoteTransport(remote.id) : localTransport, [remote, localTransport])
   const usageDataSource = useMemo(() => localUsageDataSource(transport, remote?.id), [transport, remote])
 
   useEffect(() => {
-    if (!desktop || suppliedTransport || remote) return
+    if (!desktop || suppliedTransport || remote || desktopTransport) return
     let cancelled = false
     void configureDesktopRuntime().then(next => {
       if (!cancelled) setDesktopTransport(next)
@@ -66,11 +73,11 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
       if (!cancelled) { setRuntimeError(String(error)); setRuntimeState('unavailable') }
     })
     return () => { cancelled = true }
-  }, [desktop, suppliedTransport, remote])
+  }, [desktop, suppliedTransport, remote, desktopTransport])
 
   useEffect(() => {
     if (runtimeError) return
-    if (desktop && !desktopTransport && !suppliedTransport) return
+    if (desktop && !remote && !desktopTransport && !suppliedTransport) return
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort('timeout'), remote ? 15000 : 3500)
     void transport.request('/health', { signal: controller.signal })
@@ -105,22 +112,28 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     await retryRuntime()
   }, [retryRuntime, setEnvironmentOpen, setRuntimeError, setDesktopTransport])
 
-  function switchRuntime(next: Remote | null) {
+  const switchRuntime = useCallback((next: Remote | null, chat: string | null = null) => {
     setConnectionsOpen(false)
     setRuntimeError(undefined)
     setRuntimeState('checking')
     setWorkspaceTools(null)
     setEnvironmentOpen(false)
     configureHost(next ? JSON.stringify([next.address, next.workspace]) : null)
-    if (!next) void invoke('disconnect_remote')
-    setDesktopTransport(next ? remoteTransport(next.id) : null)
+    if (next) setConnected(items => items.some(item => item.id === next.id) ? items : [...items, next])
+    setSelectedChat(chat)
     setRemote(next)
+  }, [setWorkspaceTools, setEnvironmentOpen])
+
+  async function disconnect(item: Remote) {
+    await invoke('disconnect_remote', { id: item.id })
+    setConnected(items => items.filter(other => other.id !== item.id))
+    if (item.id === remote?.id) switchRuntime(null)
   }
 
   return (
     <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: (workspaceTools ? 1 : 0) + 1 }) : undefined}>
       {desktop && <DesktopTitleBar remote={remote} onConnect={() => setConnectionsOpen(true)} chrome={chrome} workspaceTools={workspaceTools} dragRegion={choosingEnvironment || availability !== 'ready'} />}
-      {connectionsOpen && <Connections current={remote} onSwitch={switchRuntime} close={() => setConnectionsOpen(false)} />}
+      {connectionsOpen && <Connections connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} close={() => setConnectionsOpen(false)} />}
       {desktop && <UpdateNotice />}
       {updatesOpen && <UpdatesDialog onClose={() => setUpdatesOpen(false)} />}
       {backgroundVisible && <NebulaBackground fade={0} variant="classic" palette="graphite" resolutionScale={0.5} />}
@@ -149,6 +162,17 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
             }] : undefined}
             enableWelcome={desktop && !remote}
+            initialChat={selectedChat}
+            runtimeDirectory={desktop ? {
+              label: remote?.name ?? 'Local',
+              manage: () => setConnectionsOpen(true),
+              peers: runtimes.filter(item => item.id !== (remote?.id ?? 'local')),
+              open: (id, chat) => {
+                if (id === 'local') return switchRuntime(null, chat)
+                const owner = connected.find(item => item.id === id)
+                if (owner) switchRuntime(owner, chat)
+              },
+            } : undefined}
             {...workspaceProps}
             transport={transport}
             identityMenuItems={desktop ? [{ label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setEnvironmentOpen(true) }] : [])] : undefined}
