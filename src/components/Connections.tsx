@@ -15,7 +15,9 @@ import {
 
 const empty = { name: '', address: '', workspace: '' }
 
-export function Connections({ current, onSwitch, close }: {
+export function Connections({ current, connected, disconnect, onSwitch, close }: {
+  connected: Remote[]
+  disconnect: (item: Remote) => Promise<void>
   current: Remote | null; onSwitch: (value: Remote | null) => void; close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -58,6 +60,8 @@ export function Connections({ current, onSwitch, close }: {
 
   function choose(value: Connection) {
     stopCloudLogin()
+    const live = connected.find(item => item.name === value.name)
+    if (live) { if (live.id === current?.id) close(); else onSwitch(live); return }
     setMode('form')
     setEntry(value)
     setEditing(value.name)
@@ -66,6 +70,8 @@ export function Connections({ current, onSwitch, close }: {
   }
 
   function chooseCloud() {
+    const live = connected.find(item => item.address === 'Nubols Cloud')
+    if (live) { if (live.id === current?.id) close(); else onSwitch(live); return }
     setMode('cloud')
     setEditing('')
     setToken('')
@@ -137,7 +143,8 @@ export function Connections({ current, onSwitch, close }: {
     const name = entry.name.trim()
     const address = entry.address.trim()
     if (!name || !address) { setError('Enter a connection name and server.'); return }
-    if (entries.some(item => item.name === name && item.name !== editing)) {
+    if (['local', 'nubols cloud'].includes(name.toLowerCase()) || connected.some(item => item.name === name) ||
+        entries.some(item => item.name === name && item.name !== editing)) {
       setError('That name is already in use.')
       return
     }
@@ -151,17 +158,23 @@ export function Connections({ current, onSwitch, close }: {
     } catch (reason) { setError(String(reason)) } finally { setBusy(false); setToken('') }
   }
   const input = 'mt-1.5 w-full rounded-lg border border-white/15 bg-black/10 px-3 py-2 text-sm text-inherit'
-  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) closeDialog() }} aria-label="Runtime connections" className="backdrop:bg-black/50 fixed inset-0 z-[160] m-auto w-[min(94vw,620px)] rounded-2xl border border-white/10 bg-[var(--color-surface-overlay)] p-5 text-[var(--color-text-primary)] shadow-2xl">
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) closeDialog() }} aria-label="Runtime connections" className="max-h-[90vh] overflow-y-auto backdrop:bg-black/50 fixed inset-0 z-[160] m-auto w-[min(94vw,620px)] rounded-2xl border border-white/10 bg-[var(--color-surface-overlay)] p-5 text-[var(--color-text-primary)] shadow-2xl">
     <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">Runtime connections</h2>
       <button aria-label="Close" disabled={busy} onClick={closeDialog}><X size={17} /></button></div>
-    {current && (
-      <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/15 px-3 py-2 text-xs">
-        <span className="truncate opacity-85">Connected to <strong className="font-medium text-inherit">{current.name}</strong>{current.workspace ? ` · ${current.workspace}` : ''}</span>
-        <button type="button" disabled={busy} className="flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 hover:bg-white/10" onClick={() => { stopCloudLogin(); onSwitch(null) }}>
+    {connected.map(item => (
+      <div key={item.id} className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/15 px-3 py-2 text-xs">
+        <button type="button" disabled={busy || item.id === current?.id} onClick={() => { stopCloudLogin(); onSwitch(item) }} className="truncate text-left opacity-85">
+          <strong className="font-medium text-inherit">{item.name}</strong>{item.id === current?.id ? ' · Current' : ''}{item.workspace ? ` · ${item.workspace}` : ''}
+        </button>
+        <button type="button" disabled={busy} className="flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 hover:bg-white/10" aria-label={`Disconnect ${item.name}`} onClick={() => {
+          stopCloudLogin()
+          setBusy(true)
+          void disconnect(item).catch(reason => setError(String(reason))).finally(() => setBusy(false))
+        }}>
           <Unplug size={13} />Disconnect
         </button>
       </div>
-    )}
+    ))}
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-[36%_1fr] gap-5">
       <div className="max-h-80 space-y-1 overflow-y-auto border-r border-white/10 pr-3 text-sm">
         <button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10" onClick={() => { stopCloudLogin(); if (current) onSwitch(null); else close() }}><Laptop size={15} /><span className="flex-1 truncate text-left">This computer</span>{!current && <span className="text-[11px] opacity-60">Current</span>}</button>
