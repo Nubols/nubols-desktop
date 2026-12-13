@@ -14,6 +14,10 @@ a connection. The current server appears in the title bar while connected.
   WSL environment. The server needs a build of Nubols with SSH support.
 - For HTTPS, enter `https://host` and the runtime token. The HTTPS endpoint
   must support streaming. Desktop asks for the token each time.
+- For **Nubols Cloud**, select Nubols Cloud in Runtime connections, open the
+  sign-in page in your browser, and enter the one-time code to approve your
+  workspace. The code expires in five minutes, access is temporary, and Desktop
+  does not save the Cloud token.
 
 Desktop remembers connection names, addresses and SSH folders. Forgetting a
 connection keeps the server and its chats intact. The local terminal and

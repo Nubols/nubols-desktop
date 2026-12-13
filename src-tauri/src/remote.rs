@@ -3,7 +3,11 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{Client, Method, Url};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use tauri::{ipc::Channel, State};
 use tokio::sync::oneshot;
 
@@ -15,13 +19,46 @@ struct Active {
     _tunnel: Option<super::remote_ssh::Tunnel>,
     pending: HashMap<String, oneshot::Sender<()>>,
 }
+
+struct CloudLogin {
+    id: String,
+    client: Client,
+    origin: String,
+    device_code: String,
+    expires_at: Instant,
+}
+
 #[derive(Default)]
-pub struct Connections(Mutex<Option<Active>>);
+struct ConnectionsInner {
+    active: Option<Active>,
+    cloud: Option<CloudLogin>,
+}
+
+#[derive(Default)]
+pub struct Connections(Mutex<ConnectionsInner>);
 
 #[derive(Serialize)]
 pub struct Connected {
     id: String,
     workspace: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudChallenge {
+    login_id: String,
+    user_code: String,
+    verification_url: String,
+    expires_in: u64,
+    interval: u64,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CloudPoll {
+    Pending,
+    SlowDown,
+    Connected { id: String, workspace: String },
 }
 
 fn origin(address: &str) -> Result<String, String> {
@@ -41,33 +78,56 @@ fn origin(address: &str) -> Result<String, String> {
     Ok(url.origin().ascii_serialization())
 }
 
-#[tauri::command]
-pub async fn connect_remote(
-    state: State<'_, Connections>,
-    address: String,
-    workspace: String,
-    token: String,
-) -> Result<Connected, String> {
-    let (tunnel, base, token, workspace) = if address.starts_with("https://") {
-        let base = origin(&address)?;
-        if token.is_empty() || !token.bytes().all(|c| c.is_ascii_graphic()) {
-            return Err("Enter a runtime token.".into());
-        }
-        (None, base, token, String::new())
-    } else {
-        let (tunnel, base, token, workspace) = tauri::async_runtime::spawn_blocking(move || {
-            super::remote_ssh::start(&address, &workspace)
-        })
-        .await
-        .map_err(|_| "Could not open SSH.")??;
-        (Some(tunnel), base, token, workspace)
-    };
-    let client = Client::builder()
+fn build_http_client() -> Result<Client, String> {
+    Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .no_proxy()
         .build()
-        .map_err(|_| "Cannot start runtime client.")?;
+        .map_err(|_| "Cannot start runtime client.".into())
+}
+
+fn valid_user_code(code: &str) -> bool {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let bytes = code.as_bytes();
+    bytes.len() == 9
+        && bytes[4] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || ALPHABET.contains(b))
+}
+
+fn valid_workspace_id(workspace: &str) -> bool {
+    !workspace.is_empty()
+        && workspace
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn cloud_origin() -> Result<String, String> {
+    let configured = std::env::var("NUBOLS_CLOUD_URL")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "https://nubols.com".into());
+    origin(&configured).map_err(|_| "Cloud requires HTTPS.".into())
+}
+
+fn cloud_runtime_base(origin: &str, workspace: &str) -> Result<String, String> {
+    if !valid_workspace_id(workspace) {
+        return Err("Invalid Cloud workspace.".into());
+    }
+    Ok(format!("{origin}/api/workspaces/{workspace}/runtime"))
+}
+
+async fn verify_and_activate(
+    state: &State<'_, Connections>,
+    client: Client,
+    base: String,
+    token: String,
+    tunnel: Option<super::remote_ssh::Tunnel>,
+    workspace: String,
+) -> Result<Connected, String> {
     let response = client
         .get(format!("{base}/runtime/capabilities"))
         .bearer_auth(&token)
@@ -101,14 +161,170 @@ pub async fn connect_remote(
         .0
         .lock()
         .map_err(|_| "Connection unavailable.")?
+        .active
         .replace(next);
     drop(previous);
     Ok(Connected { id, workspace })
 }
 
+#[tauri::command]
+pub async fn connect_remote(
+    state: State<'_, Connections>,
+    address: String,
+    workspace: String,
+    token: String,
+) -> Result<Connected, String> {
+    let (tunnel, base, token, workspace) = if address.starts_with("https://") {
+        let base = origin(&address)?;
+        if token.is_empty() || !token.bytes().all(|c| c.is_ascii_graphic()) {
+            return Err("Enter a runtime token.".into());
+        }
+        (None, base, token, String::new())
+    } else {
+        let (tunnel, base, token, workspace) = tauri::async_runtime::spawn_blocking(move || {
+            super::remote_ssh::start(&address, &workspace)
+        })
+        .await
+        .map_err(|_| "Could not open SSH.")??;
+        (Some(tunnel), base, token, workspace)
+    };
+    let client = build_http_client()?;
+    verify_and_activate(&state, client, base, token, tunnel, workspace).await
+}
+
+#[tauri::command]
+pub async fn start_cloud_login(state: State<'_, Connections>) -> Result<CloudChallenge, String> {
+    let origin = cloud_origin()?;
+    let client = build_http_client()?;
+    let response = client
+        .post(format!("{origin}/api/workspaces/device/start"))
+        .json(&serde_json::json!({ "client": "desktop" }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| "Cannot reach Nubols Cloud. Try again later.")?;
+    if !response.status().is_success() {
+        return Err("Cloud sign-in unavailable. Try again later.".into());
+    }
+    let challenge: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|_| "Cloud sign-in unavailable. Try again later.")?;
+    let device_code = challenge["device_code"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or("Cloud sign-in unavailable. Try again later.")?
+        .to_string();
+    let user_code = challenge["user_code"]
+        .as_str()
+        .filter(|value| valid_user_code(value))
+        .ok_or("Invalid device code.")?
+        .to_string();
+    let expires_in = challenge["expires_in"].as_u64().unwrap_or(300).clamp(30, 600);
+    let interval = challenge["interval"].as_u64().unwrap_or(3).clamp(2, 30);
+    let login_id = super::random_token();
+    state
+        .0
+        .lock()
+        .map_err(|_| "Connection unavailable.")?
+        .cloud
+        .replace(CloudLogin {
+            id: login_id.clone(),
+            client,
+            origin: origin.clone(),
+            device_code,
+            expires_at: Instant::now() + Duration::from_secs(expires_in),
+        });
+    Ok(CloudChallenge {
+        login_id,
+        user_code,
+        verification_url: format!("{origin}/app#connect"),
+        expires_in,
+        interval,
+    })
+}
+
+fn clear_cloud_login(state: &Connections, login_id: &str) {
+    if let Ok(mut inner) = state.0.lock() {
+        if inner.cloud.as_ref().is_some_and(|item| item.id == login_id) {
+            inner.cloud = None;
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn poll_cloud_login(
+    state: State<'_, Connections>,
+    login_id: String,
+) -> Result<CloudPoll, String> {
+    let (client, origin, device_code) = {
+        let mut inner = state.0.lock().map_err(|_| "Connection unavailable.")?;
+        let Some(pending) = inner.cloud.as_ref().filter(|item| item.id == login_id) else {
+            return Err("Cloud sign-in expired or was cancelled. Try again.".into());
+        };
+        if Instant::now() >= pending.expires_at {
+            inner.cloud = None;
+            return Err("Cloud sign-in expired. Try again.".into());
+        }
+        (
+            pending.client.clone(),
+            pending.origin.clone(),
+            pending.device_code.clone(),
+        )
+    };
+    let response = client
+        .post(format!("{origin}/api/workspaces/device/token"))
+        .json(&serde_json::json!({ "device_code": device_code }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| "Cannot reach Nubols Cloud. Try again later.")?;
+    let status = response.status().as_u16();
+    let data: serde_json::Value = response
+        .json()
+        .await
+        .unwrap_or_else(|_| serde_json::Value::Null);
+    if status == 429 {
+        return Ok(CloudPoll::SlowDown);
+    }
+    if status == 400 && data["error"].as_str() == Some("authorization_pending") {
+        return Ok(CloudPoll::Pending);
+    }
+    clear_cloud_login(&state, &login_id);
+    if status != 200 {
+        return Err("Cloud sign-in expired or was refused. Try again.".into());
+    }
+    let workspace = data["workspace_id"]
+        .as_str()
+        .filter(|value| valid_workspace_id(value))
+        .ok_or("Cloud sign-in returned an invalid workspace.")?
+        .to_string();
+    let token = data["access_token"]
+        .as_str()
+        .filter(|value| {
+            value.starts_with("nubols_device_") && value.bytes().all(|c| c.is_ascii_graphic())
+        })
+        .ok_or("Cloud sign-in returned an invalid token.")?
+        .to_string();
+    let base = cloud_runtime_base(&origin, &workspace)?;
+    let connected = verify_and_activate(&state, client, base, token, None, workspace).await?;
+    Ok(CloudPoll::Connected {
+        id: connected.id,
+        workspace: connected.workspace,
+    })
+}
+
+#[tauri::command]
+pub fn cancel_cloud_login(state: State<'_, Connections>, login_id: String) {
+    clear_cloud_login(&state, &login_id);
+}
+
 impl Connections {
     pub fn close(&self) {
-        let old = self.0.lock().ok().and_then(|mut slot| slot.take());
+        let old = self.0.lock().ok().and_then(|mut inner| {
+            inner.cloud = None;
+            inner.active.take()
+        });
         drop(old);
     }
 }
@@ -157,8 +373,8 @@ fn endpoint(base: &str, path: &str) -> Result<Url, String> {
 }
 
 fn cancel(state: &Connections, id: &str, request: &str) {
-    if let Ok(mut slot) = state.0.lock() {
-        if let Some(active) = slot.as_mut().filter(|a| a.id == id) {
+    if let Ok(mut inner) = state.0.lock() {
+        if let Some(active) = inner.active.as_mut().filter(|a| a.id == id) {
             active.pending.remove(request);
         }
     }
@@ -223,8 +439,9 @@ pub async fn remote_request(
 ) -> Result<(), String> {
     let (tx, rx) = oneshot::channel::<()>();
     let builder = {
-        let mut slot = state.0.lock().map_err(|_| "Connection unavailable.")?;
-        let active = slot
+        let mut inner = state.0.lock().map_err(|_| "Connection unavailable.")?;
+        let active = inner
+            .active
             .as_mut()
             .filter(|a| a.id == input.id)
             .ok_or("Connection closed.")?;
@@ -289,5 +506,25 @@ mod tests {
         );
         assert!(endpoint(&base, "//another.host").is_err());
         assert!(endpoint(&base, "https://another.host").is_err());
+    }
+
+    #[test]
+    fn cloud_device_validation_and_runtime_paths() {
+        assert!(valid_user_code("ABCD-EFGH"));
+        assert!(valid_user_code("2345-6789"));
+        for bad in ["", "ABCD-EFG", "ABCDEFGH", "abcd-efgh", "ABCD-EFG0", "ABCD-EFGI"] {
+            assert!(!valid_user_code(bad));
+        }
+        assert!(valid_workspace_id("ws_123-abc"));
+        for bad in ["", "../other", "a/b", "a b"] {
+            assert!(!valid_workspace_id(bad));
+        }
+        let base = cloud_runtime_base("https://nubols.com", "ws-1").unwrap();
+        assert_eq!(base, "https://nubols.com/api/workspaces/ws-1/runtime");
+        assert_eq!(
+            endpoint(&base, "/chats?limit=10").unwrap().as_str(),
+            "https://nubols.com/api/workspaces/ws-1/runtime/chats?limit=10"
+        );
+        assert!(endpoint(&base, "/../../other/runtime/chats").is_err());
     }
 }
