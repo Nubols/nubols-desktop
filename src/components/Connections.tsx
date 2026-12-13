@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, Server, Trash2, X } from 'lucide-react'
+import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, Server, Trash2, Unplug, X } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import {
   cancelCloudLogin,
@@ -152,15 +152,23 @@ export function Connections({ current, onSwitch, close }: {
   }
   const input = 'mt-1.5 w-full rounded-lg border border-white/15 bg-black/10 px-3 py-2 text-sm text-inherit'
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) closeDialog() }} aria-label="Runtime connections" className="backdrop:bg-black/50 fixed inset-0 z-[160] m-auto w-[min(94vw,620px)] rounded-2xl border border-white/10 bg-[var(--color-surface-overlay)] p-5 text-[var(--color-text-primary)] shadow-2xl">
-    <div className="mb-5 flex items-center justify-between"><h2 className="font-semibold">Runtime connections</h2>
+    <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">Runtime connections</h2>
       <button aria-label="Close" disabled={busy} onClick={closeDialog}><X size={17} /></button></div>
+    {current && (
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/15 px-3 py-2 text-xs">
+        <span className="truncate opacity-85">Connected to <strong className="font-medium text-inherit">{current.name}</strong>{current.workspace ? ` · ${current.workspace}` : ''}</span>
+        <button type="button" disabled={busy} className="flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 hover:bg-white/10" onClick={() => { stopCloudLogin(); onSwitch(null) }}>
+          <Unplug size={13} />Disconnect
+        </button>
+      </div>
+    )}
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-[36%_1fr] gap-5">
       <div className="max-h-80 space-y-1 overflow-y-auto border-r border-white/10 pr-3 text-sm">
-        <button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10" onClick={() => { stopCloudLogin(); if (current) onSwitch(null); else close() }}><Laptop size={15} />This computer</button>
-        <button type="button" aria-pressed={mode === 'cloud'} className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10 aria-pressed:bg-white/10" onClick={chooseCloud}><Cloud size={15} />Nubols Cloud</button>
+        <button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10" onClick={() => { stopCloudLogin(); if (current) onSwitch(null); else close() }}><Laptop size={15} /><span className="flex-1 truncate text-left">This computer</span>{!current && <span className="text-[11px] opacity-60">Current</span>}</button>
+        <button type="button" aria-pressed={mode === 'cloud'} className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10 aria-pressed:bg-white/10" onClick={chooseCloud}><Cloud size={15} /><span className="flex-1 truncate text-left">Nubols Cloud</span>{current?.address === 'Nubols Cloud' && <span className="text-[11px] opacity-60">Current</span>}</button>
         {entries.map(item => <button type="button" key={item.name} onClick={() => choose(item)} aria-pressed={mode === 'form' && editing === item.name}
           className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10 aria-pressed:bg-white/10">
-          <Server size={15} /><span className="truncate">{item.name}</span></button>)}
+          <Server size={15} /><span className="flex-1 truncate text-left">{item.name}</span>{current?.name === item.name && current.address === item.address && <span className="text-[11px] opacity-60">Current</span>}</button>)}
         <button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10" onClick={() => choose(empty)}><Plus size={15} />New connection</button>
       </div>
       {mode === 'cloud' ? (
