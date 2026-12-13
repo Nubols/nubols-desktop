@@ -3,13 +3,13 @@ import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 
 async function readJson<T>(response: Response): Promise<T> {
   if (response.status === 404) throw new Error('Update your Nubols runtime to use the personal dashboard.')
-  if (!response.ok) throw new Error(`Could not load local usage (HTTP ${response.status}).`)
+  if (!response.ok) throw new Error(`Could not load usage (HTTP ${response.status}).`)
   return response.json() as Promise<T>
 }
 
-export function localUsageDataSource(transport: RuntimeTransport): UsageDataSource {
+export function localUsageDataSource(transport: RuntimeTransport, remote?: string): UsageDataSource {
   return {
-    cacheKey: 'desktop:local',
+    cacheKey: remote ? 'desktop:' + remote : 'desktop:local',
     async load(days, signal) {
       const personal = await readJson<UsageSummary>(await transport.request(`/usage?days=${days}`, { signal }))
       if (personal.scope !== 'local' || personal.rangeDays !== days) throw new Error('The runtime returned an incompatible usage summary.')

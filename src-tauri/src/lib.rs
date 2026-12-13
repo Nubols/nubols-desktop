@@ -7,6 +7,8 @@ use std::{
 };
 use tauri::{Manager, RunEvent};
 mod runtime_endpoint;
+mod remote;
+mod remote_ssh;
 mod terminal;
 mod claude_setup;
 mod clipboard;
@@ -408,6 +410,7 @@ pub fn run() {
             }
         }))
         .manage(terminal::Terminals::default())
+        .manage(remote::Connections::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
@@ -419,6 +422,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             runtime_config,
+            remote::connect_remote,
+            remote::disconnect_remote,
+            remote::remote_request,
+            remote::cancel_remote,
             toggle_devtools,
             pick_project_directory,
             pick_attachment_files,
@@ -441,6 +448,7 @@ pub fn run() {
     app.run(|handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
             handle.state::<terminal::Terminals>().stop();
+            handle.state::<remote::Connections>().close();
             handle.state::<RuntimeState>().stop();
         }
     });
