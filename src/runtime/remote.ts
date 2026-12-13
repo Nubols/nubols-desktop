@@ -8,6 +8,19 @@ export interface Connection {
 }
 export interface Remote extends Connection { id: string }
 
+export interface CloudChallenge {
+  loginId: string
+  userCode: string
+  verificationUrl: string
+  expiresIn: number
+  interval: number
+}
+
+export type CloudPollResult =
+  | { status: 'pending' }
+  | { status: 'slow_down' }
+  | { status: 'connected'; remote: Remote }
+
 const storageKey = 'nubols.desktop.connections.v1'
 
 export function savedConnections(): Connection[] {
@@ -27,6 +40,29 @@ export async function connect(entry: Connection, token: string): Promise<Remote>
     address: entry.address, workspace: entry.workspace, token,
   })
   return { ...entry, id, workspace }
+}
+
+export async function startCloudLogin(): Promise<CloudChallenge> {
+  return invoke<CloudChallenge>('start_cloud_login')
+}
+
+export async function pollCloudLogin(loginId: string): Promise<CloudPollResult> {
+  const result = await invoke<
+    | { status: 'pending' }
+    | { status: 'slow_down' }
+    | { status: 'connected'; id: string; workspace: string }
+  >('poll_cloud_login', { loginId })
+  if (result.status === 'connected') {
+    return {
+      status: 'connected',
+      remote: { name: 'Nubols Cloud', address: 'Nubols Cloud', workspace: result.workspace, id: result.id },
+    }
+  }
+  return result
+}
+
+export async function cancelCloudLogin(loginId: string): Promise<void> {
+  await invoke('cancel_cloud_login', { loginId })
 }
 
 type Frame = { type: 'start'; status: number; headers: Record<string, string> }

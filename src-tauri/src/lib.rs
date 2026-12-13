@@ -423,6 +423,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             runtime_config,
             remote::connect_remote,
+            remote::start_cloud_login,
+            remote::poll_cloud_login,
+            remote::cancel_cloud_login,
             remote::disconnect_remote,
             remote::remote_request,
             remote::cancel_remote,

@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from 'bun:test'
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
-import { remoteTransport, saveConnections, savedConnections } from '../src/runtime/remote'
+import {
+  cancelCloudLogin,
+  pollCloudLogin,
+  remoteTransport,
+  saveConnections,
+  savedConnections,
+  startCloudLogin,
+} from '../src/runtime/remote'
 
 const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
 const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -63,4 +70,49 @@ test('native transport streams frames, uploads bytes and cancels pending request
   ctrl.abort()
   await expect(pending).rejects.toThrow('Aborted')
   expect(cancelled).toHaveLength(1)
+})
+
+test('cloud device login polls and connects without persisting tokens', async () => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { crypto } })
+  let polls = 0
+  const cancelled: string[] = []
+  mockIPC((cmd, args) => {
+    if (cmd === 'start_cloud_login') {
+      return {
+        loginId: 'login-1',
+        userCode: 'ABCD-EFGH',
+        verificationUrl: 'https://nubols.com/app#connect',
+        expiresIn: 300,
+        interval: 3,
+      }
+    }
+    if (cmd === 'poll_cloud_login') {
+      expect((args as { loginId: string }).loginId).toBe('login-1')
+      polls += 1
+      if (polls === 1) return { status: 'pending' }
+      if (polls === 2) return { status: 'slow_down' }
+      return { status: 'connected', id: 'conn-1', workspace: 'ws-example' }
+    }
+    if (cmd === 'cancel_cloud_login') {
+      cancelled.push((args as { loginId: string }).loginId)
+      return
+    }
+    throw new Error('unexpected command: ' + cmd)
+  })
+  const challenge = await startCloudLogin()
+  expect(challenge).toEqual({
+    loginId: 'login-1',
+    userCode: 'ABCD-EFGH',
+    verificationUrl: 'https://nubols.com/app#connect',
+    expiresIn: 300,
+    interval: 3,
+  })
+  expect(await pollCloudLogin(challenge.loginId)).toEqual({ status: 'pending' })
+  expect(await pollCloudLogin(challenge.loginId)).toEqual({ status: 'slow_down' })
+  expect(await pollCloudLogin(challenge.loginId)).toEqual({
+    status: 'connected',
+    remote: { name: 'Nubols Cloud', address: 'Nubols Cloud', workspace: 'ws-example', id: 'conn-1' },
+  })
+  await cancelCloudLogin(challenge.loginId)
+  expect(cancelled).toEqual(['login-1'])
 })
