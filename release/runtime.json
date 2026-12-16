@@ -1,8 +1,8 @@
 {
   "agentRevision": "31217db1048973aad4bfb926e7cbbc258fd901b1",
   "runtimeApiVersion": "1",
-  "uiVersion": "0.2.8",
-  "uiSha256": "bd2a93715e5f7afb0ae6c99e537c5693d450026c267845c97984e0438eab5ddd",
+  "uiVersion": "0.2.10",
+  "uiSha256": "cfa86a40b9324bc24f4c98624abe17be0f2469dd05180b2589d9b0548d3a8170",
   "platforms": [
     "windows-x86_64-wsl-ubuntu",
     "linux-x86_64-ubuntu-24.04"
