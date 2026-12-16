@@ -8,18 +8,33 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Tabs, TabsList } from '@nebula/runtime-ui'
 import { WorkspaceTab } from '@nebula/runtime-ui'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@nebula/runtime-ui'
+import { connectAgentTerminal, type AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createTerminalResizeQueue } from './terminalResizeQueue'
 import { terminalTheme } from './terminalTheme'
 
 interface Output { data: number[]; exited: boolean; exit_code?: number | null; reason?: string | null }
 
-export function DesktopTerminal({ active }: { active: boolean }) {
-  const [tabs, setTabs] = useState([{ id: 'terminal-1', label: 'Terminal 1' }])
+/** A tab: one of the user's shells, or a terminal the agent started. */
+type TerminalTab = { id: string; label: string; agent?: { chat: string; name: string; label: string } }
+
+export function DesktopTerminal({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) {
+  const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 'terminal-1', label: 'Terminal 1' }])
   const [activeId, setActiveId] = useState('terminal-1')
   const reducedMotion = useReducedMotion()
+  // Each request (a click on Open terminal) opens the agent's terminal as a
+  // tab, or brings its tab forward when it is already open.
+  const [handledRequest, setHandledRequest] = useState(0)
+  if (agentTerminal && agentTerminal.id !== handledRequest) {
+    setHandledRequest(agentTerminal.id)
+    const id = `agent:${agentTerminal.chat}/${agentTerminal.name}`
+    if (!tabs.some(tab => tab.id === id))
+      setTabs([...tabs, { id, label: agentTerminal.name, agent: { chat: agentTerminal.chat, name: agentTerminal.name, label: agentTerminal.label } }])
+    setActiveId(id)
+  }
+  const shells = tabs.filter(tab => !tab.agent)
   const addTerminal = () => {
-    if (tabs.length >= 8) return
-    const usedNumbers = new Set(tabs.map(tab => Number(tab.label.match(/\d+$/)?.[0])))
+    if (shells.length >= 8) return
+    const usedNumbers = new Set(shells.map(tab => Number(tab.label.match(/\d+$/)?.[0])))
     let number = 1
     while (usedNumbers.has(number)) number += 1
     const id = crypto.randomUUID()
@@ -41,17 +56,19 @@ export function DesktopTerminal({ active }: { active: boolean }) {
             {tabs.map(tab => <motion.div key={tab.id} className="flex h-full shrink-0 overflow-hidden border-t border-[var(--color-border-subtle)]"
               initial={{ width: 0, opacity: 0 }} animate={{ width: 'auto', opacity: 1 }} exit={{ width: 0, opacity: 0, pointerEvents: 'none' }}
               transition={{ duration: reducedMotion ? 0 : 0.26, ease: [0.22, 1, 0.36, 1] }}>
-              <WorkspaceTab value={tab.id} label={tab.label} showTooltip={false} selected={activeId === tab.id} className={activeId === tab.id ? 'relative z-10' : undefined} onClose={tabs.length > 1 ? () => closeTerminal(tab.id) : undefined} />
+              <WorkspaceTab value={tab.id} label={tab.label} showTooltip={Boolean(tab.agent)} fullPath={tab.agent?.label} selected={activeId === tab.id} className={activeId === tab.id ? 'relative z-10' : undefined} onClose={tabs.length > 1 ? () => closeTerminal(tab.id) : undefined} />
             </motion.div>)}
           </AnimatePresence>
           <Tooltip><TooltipTrigger asChild>
-            <button type="button" aria-label="New terminal" disabled={tabs.length >= 8} onClick={addTerminal}
+            <button type="button" aria-label="New terminal" disabled={shells.length >= 8} onClick={addTerminal}
               className="grid h-full w-9 shrink-0 cursor-pointer place-items-center text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] disabled:cursor-not-allowed disabled:opacity-25"><Plus size={15} /></button>
           </TooltipTrigger><TooltipContent side="bottom">New terminal</TooltipContent></Tooltip>
         </TabsList>
         <div className="relative min-h-0 flex-1 overflow-hidden">
           {tabs.map(tab => <div key={tab.id} className={`absolute inset-0 ${activeId === tab.id ? '' : 'hidden'}`}>
-            <DesktopTerminalSession active={active && activeId === tab.id} />
+            {tab.agent
+              ? <AgentTerminalSession active={active && activeId === tab.id} chat={tab.agent.chat} name={tab.agent.name} />
+              : <DesktopTerminalSession active={active && activeId === tab.id} />}
           </div>)}
         </div>
       </Tabs>
@@ -209,5 +226,105 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
       {closed && !setupAction && <button type="button" onClick={() => setGeneration(value => value + 1)} className="text-[var(--color-text-primary)]">Restart shell</button>}
     </div>}
     <div ref={host} aria-label="Workspace terminal" className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
+  </div>
+}
+
+/**
+ * A terminal the agent started, drawn like the user's shells. A background
+ * command only shows its output; a REPL also takes what is typed.
+ */
+export function AgentTerminalSession({ active, chat, name }: { active: boolean; chat: string; name: string }) {
+  const host = useRef<HTMLDivElement>(null)
+  const fit = useRef<() => void>(() => {})
+  const terminalRef = useRef<Terminal | null>(null)
+  const activeRef = useRef(active)
+  const [status, setStatus] = useState('Connecting…')
+
+  useEffect(() => {
+    if (!host.current) return
+    let disposed = false
+    const terminal = new Terminal({
+      fontSize: 12, fontFamily: 'monospace', scrollback: 5000,
+      // A background command writes bare newlines (no terminal adds the \r).
+      convertEol: true, disableStdin: true, cursorInactiveStyle: 'none',
+      theme: terminalTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'),
+    })
+    terminalRef.current = terminal
+    const addon = new FitAddon()
+    terminal.loadAddon(addon)
+    terminal.open(host.current)
+    const themeObserver = new MutationObserver(() => {
+      terminal.options.theme = terminalTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+    })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    const connection = connectAgentTerminal(chat, name, {
+      onStart: ({ interactive }) => {
+        if (disposed) return
+        terminal.options.disableStdin = !interactive
+        terminal.options.cursorBlink = interactive
+        setStatus('')
+        if (interactive) {
+          connection.resize(terminal.rows, terminal.cols)
+          if (activeRef.current) terminal.focus()
+        }
+      },
+      onOutput: data => { if (!disposed) terminal.write(data) },
+      onExit: code => {
+        if (disposed) return
+        terminal.options.disableStdin = true
+        setStatus(`Exited with code ${code}`)
+      },
+      onError: error => { if (!disposed) setStatus(/404/.test(error.message) ? 'This terminal has ended.' : error.message) },
+    })
+    const resize = () => {
+      if (disposed || !activeRef.current || !host.current?.clientWidth || !host.current.clientHeight) return
+      try {
+        addon.fit()
+        terminal.refresh(0, terminal.rows - 1)
+      } catch { /* hidden or unmounted */ }
+    }
+    // Like a shell tab: fit once the panel has settled, not mid-animation.
+    let fitTimer: ReturnType<typeof setTimeout> | null = null
+    let fitFrame: number | null = null
+    const scheduleFit = () => {
+      if (disposed) return
+      if (fitTimer) clearTimeout(fitTimer)
+      if (fitFrame !== null) cancelAnimationFrame(fitFrame)
+      fitTimer = setTimeout(() => {
+        fitTimer = null
+        fitFrame = requestAnimationFrame(() => { fitFrame = null; resize() })
+      }, 80)
+    }
+    fit.current = scheduleFit
+    resize()
+    const resizeSubscription = terminal.onResize(size => connection.resize(size.rows, size.cols))
+    const input = terminal.onData(data => connection.write(data))
+    const observer = new ResizeObserver(scheduleFit)
+    observer.observe(host.current)
+    return () => {
+      disposed = true
+      fit.current = () => {}
+      connection.close()
+      observer.disconnect()
+      if (fitTimer) clearTimeout(fitTimer)
+      if (fitFrame !== null) cancelAnimationFrame(fitFrame)
+      themeObserver.disconnect()
+      resizeSubscription.dispose()
+      input.dispose()
+      terminal.dispose()
+      terminalRef.current = null
+    }
+  }, [chat, name])
+
+  useEffect(() => {
+    activeRef.current = active
+    if (!active) return
+    const frame = requestAnimationFrame(() => fit.current())
+    return () => cancelAnimationFrame(frame)
+  }, [active])
+
+  return <div className="relative flex h-full min-h-0 w-full flex-col">
+    {status && <div role="status" className="absolute left-2 right-2 top-2 z-10 rounded bg-[var(--color-surface-sidebar)] px-3 py-2 text-xs text-[var(--color-text-muted)]">{status}</div>}
+    <div ref={host} aria-label={`Agent terminal ${name}`} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
   </div>
 }

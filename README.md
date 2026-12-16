@@ -2,7 +2,29 @@
 
 A desktop window for [Nubols Agent](https://github.com/Nubols/nubols-agent):
 conversations, files, terminals, agent settings and usage in one place.
-Your workspace stays on your machine. Provider credentials are managed by the Agent.
+Your workspace and provider credentials stay on the selected runtime.
+
+## Runtime connections
+
+Use the server icon in the title bar to select **This computer** or save
+a connection. The composer shows the active runtime. Click that label to
+manage connections. Sessions from connected runtimes appear together in
+the sidebar, grouped by runtime. Selecting a session switches to its owner.
+Use **Disconnect** beside a runtime to close just that connection.
+
+- For SSH, enter `user@server` and an optional remote folder. First verify
+  the host with OpenSSH and set up key-based login. Windows uses the selected
+  WSL environment. The server needs a build of Nubols with SSH support.
+- For HTTPS, enter `https://host` and the runtime token. The HTTPS endpoint
+  must support streaming. Desktop asks for the token each time.
+- For **Nubols Cloud**, select Nubols Cloud in Runtime connections, open the
+  sign-in page in your browser, and enter the one-time code to approve your
+  workspace. The code expires in five minutes, access is temporary, and Desktop
+  does not save the Cloud token.
+
+Desktop remembers connection names, addresses and SSH folders. Forgetting a
+connection keeps the server and its chats intact. The local terminal and
+local project picker are unavailable while using a remote runtime.
 
 ## Install
 
