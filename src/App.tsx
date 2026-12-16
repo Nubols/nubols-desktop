@@ -14,6 +14,7 @@ import { UpdateNotice } from './components/UpdateNotice'
 import { UpdatesDialog } from './components/UpdatesPanel'
 import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable } from '@nebula/runtime-ui'
+import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
 import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor } from 'lucide-react'
@@ -183,7 +184,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             }, ...remote ? [] : [{
               id: 'terminal', label: 'Terminal', icon: <TerminalIcon size={13} />,
               rightPanel: true, onSelect: () => {},
-              content: ({ active }: { active: boolean }) => <Suspense fallback={<div className="p-3 text-xs">Starting terminal…</div>}><DesktopTerminal active={active} /></Suspense>,
+              content: ({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) => <Suspense fallback={<div className="p-3 text-xs">Starting terminal…</div>}><DesktopTerminal active={active} agentTerminal={agentTerminal} /></Suspense>,
             }]] : undefined}
             onBackgroundVisibilityChange={setBackgroundVisible}
             onWorkspaceToolsChange={desktop ? setWorkspaceTools : undefined}
