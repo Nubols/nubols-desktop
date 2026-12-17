@@ -18,7 +18,7 @@
     "desktop:build:linux": "tauri build --config src-tauri/tauri.linux.conf.json"
   },
   "dependencies": {
-    "@nebula/runtime-ui": "file:vendor/nebula-runtime-ui-0.3.0.tgz",
+    "@nebula/runtime-ui": "file:vendor/nebula-runtime-ui-0.3.1.tgz",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-clipboard-manager": "2.3.2",
