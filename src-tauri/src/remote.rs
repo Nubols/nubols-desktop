@@ -1,14 +1,16 @@
 //! Runtime credentials stay in the native client. Webview requests carry only
 //! an opaque connection id and a relative API path.
 use base64::{engine::general_purpose::STANDARD, Engine};
-use reqwest::{Client, Method, Url};
+use reqwest::{Client, Method, Response, Url};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    fs,
+    path::PathBuf,
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, Manager, State};
 use tokio::sync::oneshot;
 
 struct Active {
@@ -31,6 +33,8 @@ struct CloudLogin {
 struct ConnectionsInner {
     active: HashMap<String, Active>,
     cloud: Option<CloudLogin>,
+    /// The active connection opened from the saved Cloud session, if any.
+    cloud_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -81,6 +85,12 @@ fn build_http_client() -> Result<Client, String> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
+        // A connection that goes silent (dropped by a network change or sleep)
+        // fails instead of hanging the request forever. Streams send a
+        // heartbeat every 2 s, so only a dead connection is silent this long.
+        .read_timeout(Duration::from_secs(60))
+        // Retire idle connections before the server's keep-alive (75 s) does.
+        .pool_idle_timeout(Duration::from_secs(30))
         .no_proxy()
         .build()
         .map_err(|_| "Cannot start runtime client.".into())
@@ -127,6 +137,31 @@ async fn verify_and_activate(
     tunnel: Option<super::remote_ssh::Tunnel>,
     workspace: String,
 ) -> Result<Connected, String> {
+    verify(state, client, base, token, tunnel, workspace)
+        .await
+        .map_err(|refused| refused.message)
+}
+
+/// Why a runtime was not activated; `status` is set when it answered with one.
+struct Refused {
+    message: String,
+    status: Option<u16>,
+}
+
+impl From<&str> for Refused {
+    fn from(message: &str) -> Self {
+        Refused { message: message.into(), status: None }
+    }
+}
+
+async fn verify(
+    state: &State<'_, Connections>,
+    client: Client,
+    base: String,
+    token: String,
+    tunnel: Option<super::remote_ssh::Tunnel>,
+    workspace: String,
+) -> Result<Connected, Refused> {
     let response = client
         .get(format!("{base}/runtime/capabilities"))
         .bearer_auth(&token)
@@ -135,10 +170,11 @@ async fn verify_and_activate(
         .await
         .map_err(|_| "Cannot reach runtime. Check the address and certificate.")?;
     if !response.status().is_success() {
-        return Err(format!(
-            "Runtime refused the connection (HTTP {}).",
-            response.status().as_u16()
-        ));
+        let status = response.status().as_u16();
+        return Err(Refused {
+            message: format!("Runtime refused the connection (HTTP {status})."),
+            status: Some(status),
+        });
     }
     let info: serde_json::Value = response
         .json()
@@ -245,6 +281,109 @@ pub async fn start_cloud_login(state: State<'_, Connections>) -> Result<CloudCha
     })
 }
 
+/// The Cloud session kept across restarts: the approved device token, in the
+/// list of connections the terminal and this app share (the local runtime
+/// keeps it in a file only this user can read). Cloud refusing it (401, 403)
+/// or the user disconnecting forgets it, for both.
+#[derive(Serialize, Deserialize)]
+struct SavedCloud {
+    origin: String,
+    workspace_id: String,
+    token: String,
+}
+
+/// Where the app kept it before it shared the terminal's list.
+fn old_cloud_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join("cloud.json"))
+}
+
+async fn shared_cloud(app: &tauri::AppHandle, method: Method, body: Option<serde_json::Value>) -> Result<Response, String> {
+    let (origin, token) = super::local_runtime(app).await?;
+    let client = build_http_client()?;
+    let mut request = client
+        .request(method, format!("{origin}/connections/cloud"))
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(10));
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    request.send().await.map_err(|_| "The local runtime did not answer.".to_string())
+}
+
+async fn load_cloud(app: &tauri::AppHandle) -> Option<SavedCloud> {
+    let response = shared_cloud(app, Method::GET, None).await.ok()?;
+    let data: serde_json::Value = response.json().await.ok()?;
+    if let Ok(saved) = serde_json::from_value::<SavedCloud>(data["cloud"].clone()) {
+        // Disconnected in the terminal: it keeps the sign-in but does not reconnect.
+        return (data["cloud"]["auto_connect"] != false).then_some(saved);
+    }
+    // Kept by an earlier version of the app: share it, once.
+    let old = old_cloud_file(app)?;
+    let saved: SavedCloud = serde_json::from_slice(&fs::read(&old).ok()?).ok()?;
+    if save_cloud(app, &saved).await.is_ok() {
+        let _ = fs::remove_file(old);
+    }
+    Some(saved)
+}
+
+async fn save_cloud(app: &tauri::AppHandle, saved: &SavedCloud) -> Result<(), String> {
+    let url = cloud_runtime_base(&saved.origin, &saved.workspace_id)?;
+    let body = serde_json::json!({
+        "origin": saved.origin,
+        "workspace_id": saved.workspace_id,
+        "token": saved.token,
+        "url": url,
+    });
+    let response = shared_cloud(app, Method::PUT, Some(body)).await?;
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err("Cannot save the Cloud session.".into())
+    }
+}
+
+async fn clear_cloud(app: &tauri::AppHandle) {
+    let _ = shared_cloud(app, Method::DELETE, None).await;
+    if let Some(old) = old_cloud_file(app) {
+        let _ = fs::remove_file(old);
+    }
+}
+
+fn note_cloud(state: &Connections, id: &str) {
+    if let Ok(mut inner) = state.0.lock() {
+        inner.cloud_id = Some(id.to_string());
+    }
+}
+
+/// Reconnects the saved Cloud session, if any. None when there is none, it
+/// belongs to another Cloud, or Cloud refused it (then it is forgotten).
+#[tauri::command]
+pub async fn resume_cloud(
+    app: tauri::AppHandle,
+    state: State<'_, Connections>,
+) -> Result<Option<Connected>, String> {
+    let Some(saved) = load_cloud(&app).await else {
+        return Ok(None);
+    };
+    let origin = cloud_origin()?;
+    if saved.origin != origin {
+        return Ok(None);
+    }
+    let base = cloud_runtime_base(&origin, &saved.workspace_id)?;
+    let client = build_http_client()?;
+    match verify(&state, client, base, saved.token, None, saved.workspace_id).await {
+        Ok(connected) => {
+            note_cloud(&state, &connected.id);
+            Ok(Some(connected))
+        }
+        Err(Refused { status: Some(401 | 403), .. }) => {
+            clear_cloud(&app).await;
+            Ok(None)
+        }
+        Err(refused) => Err(refused.message),
+    }
+}
+
 fn clear_cloud_login(state: &Connections, login_id: &str) {
     if let Ok(mut inner) = state.0.lock() {
         if inner.cloud.as_ref().is_some_and(|item| item.id == login_id) {
@@ -255,6 +394,7 @@ fn clear_cloud_login(state: &Connections, login_id: &str) {
 
 #[tauri::command]
 pub async fn poll_cloud_login(
+    app: tauri::AppHandle,
     state: State<'_, Connections>,
     login_id: String,
 ) -> Result<CloudPoll, String> {
@@ -308,7 +448,17 @@ pub async fn poll_cloud_login(
         .ok_or("Cloud sign-in returned an invalid token.")?
         .to_string();
     let base = cloud_runtime_base(&origin, &workspace)?;
+    let saved = SavedCloud {
+        origin: origin.clone(),
+        workspace_id: workspace.clone(),
+        token: token.clone(),
+    };
     let connected = verify_and_activate(&state, client, base, token, None, workspace).await?;
+    note_cloud(&state, &connected.id);
+    // Connected even if it cannot be kept; it then lasts until the app closes.
+    if let Err(error) = save_cloud(&app, &saved).await {
+        eprintln!("{error}");
+    }
     Ok(CloudPoll::Connected {
         id: connected.id,
         workspace: connected.workspace,
@@ -343,7 +493,26 @@ impl Connections {
 }
 
 #[tauri::command]
-pub fn disconnect_remote(state: State<'_, Connections>, id: String) -> Result<(), String> {
+pub async fn disconnect_remote(
+    app: tauri::AppHandle,
+    state: State<'_, Connections>,
+    id: String,
+) -> Result<(), String> {
+    // Disconnecting Cloud signs this app out of it, as in the TUI.
+    let was_cloud = state
+        .0
+        .lock()
+        .map(|mut inner| {
+            let cloud = inner.cloud_id.as_deref() == Some(id.as_str());
+            if cloud {
+                inner.cloud_id = None;
+            }
+            cloud
+        })
+        .unwrap_or(false);
+    if was_cloud {
+        clear_cloud(&app).await;
+    }
     state.disconnect(&id)
 }
 

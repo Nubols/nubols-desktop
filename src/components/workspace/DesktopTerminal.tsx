@@ -8,7 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Tabs, TabsList } from '@nebula/runtime-ui'
 import { WorkspaceTab } from '@nebula/runtime-ui'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@nebula/runtime-ui'
-import { connectAgentTerminal, type AgentTerminalRequest } from '@nebula/runtime-ui'
+import { connectAgentTerminal, openRuntimeShell, type AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createTerminalResizeQueue } from './terminalResizeQueue'
 import { terminalTheme } from './terminalTheme'
 
@@ -17,7 +17,11 @@ interface Output { data: number[]; exited: boolean; exit_code?: number | null; r
 /** A tab: one of the user's shells, or a terminal the agent started. */
 type TerminalTab = { id: string; label: string; agent?: { chat: string; name: string; label: string } }
 
-export function DesktopTerminal({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) {
+/**
+ * The terminal panel. On this computer its shells are native terminals; on
+ * another runtime (`remote`) each shell runs there, through its Runtime API.
+ */
+export function DesktopTerminal({ active, agentTerminal, remote = false }: { active: boolean; agentTerminal?: AgentTerminalRequest | null; remote?: boolean }) {
   const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 'terminal-1', label: 'Terminal 1' }])
   const [activeId, setActiveId] = useState('terminal-1')
   const reducedMotion = useReducedMotion()
@@ -68,7 +72,9 @@ export function DesktopTerminal({ active, agentTerminal }: { active: boolean; ag
           {tabs.map(tab => <div key={tab.id} className={`absolute inset-0 ${activeId === tab.id ? '' : 'hidden'}`}>
             {tab.agent
               ? <AgentTerminalSession active={active && activeId === tab.id} chat={tab.agent.chat} name={tab.agent.name} />
-              : <DesktopTerminalSession active={active && activeId === tab.id} />}
+              : remote
+                ? <RuntimeShellSession active={active && activeId === tab.id} />
+                : <DesktopTerminalSession active={active && activeId === tab.id} />}
           </div>)}
         </div>
       </Tabs>
@@ -230,10 +236,36 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
 }
 
 /**
+ * A shell on the current runtime: opened there when the tab opens, drawn as
+ * the agent's terminals are, and closed with the tab.
+ */
+function RuntimeShellSession({ active }: { active: boolean }) {
+  const [shell, setShell] = useState<{ chat: string; name: string } | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let disposed = false
+    let close: (() => Promise<void>) | null = null
+    // The view sizes it once it attaches; this is only its first size.
+    openRuntimeShell(24, 80).then(opened => {
+      if (disposed) { void opened.close(); return }
+      close = opened.close
+      setShell({ chat: opened.chat, name: opened.name })
+    }, reason => { if (!disposed) setError(`Could not open a terminal: ${reason instanceof Error ? reason.message : String(reason)}`) })
+    return () => {
+      disposed = true
+      void close?.()
+    }
+  }, [])
+  if (error) return <div role="alert" className="p-3 text-xs text-[var(--color-text-muted)]">{error}</div>
+  if (!shell) return <div role="status" className="p-3 text-xs text-[var(--color-text-muted)]">Starting terminal…</div>
+  return <AgentTerminalSession active={active} chat={shell.chat} name={shell.name} label="Terminal" />
+}
+
+/**
  * A terminal the agent started, drawn like the user's shells. A background
  * command only shows its output; a REPL also takes what is typed.
  */
-export function AgentTerminalSession({ active, chat, name }: { active: boolean; chat: string; name: string }) {
+export function AgentTerminalSession({ active, chat, name, label }: { active: boolean; chat: string; name: string; label?: string }) {
   const host = useRef<HTMLDivElement>(null)
   const fit = useRef<() => void>(() => {})
   const terminalRef = useRef<Terminal | null>(null)
@@ -325,6 +357,6 @@ export function AgentTerminalSession({ active, chat, name }: { active: boolean; 
 
   return <div className="relative flex h-full min-h-0 w-full flex-col">
     {status && <div role="status" className="absolute left-2 right-2 top-2 z-10 rounded bg-[var(--color-surface-sidebar)] px-3 py-2 text-xs text-[var(--color-text-muted)]">{status}</div>}
-    <div ref={host} aria-label={`Agent terminal ${name}`} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
+    <div ref={host} aria-label={label ?? `Agent terminal ${name}`} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
   </div>
 }

@@ -1,67 +1,52 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, Server, Trash2, Unplug, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, RefreshCw, Server, Trash2, Unplug } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { Button, Field, FormMessage, Input } from '@nebula/runtime-ui'
 import {
-  cancelCloudLogin,
   connect,
-  pollCloudLogin,
+  forgetConnection,
+  rememberConnection,
   savedConnections,
-  saveConnections,
-  startCloudLogin,
-  type CloudChallenge,
   type Connection,
   type Remote,
 } from '../runtime/remote'
+import { beginCloudLogin, cancelPendingCloudLogin, useCloudLogin } from '../runtime/cloudLogin'
 
 const empty = { name: '', address: '', workspace: '' }
 
-export function Connections({ current, connected, disconnect, onSwitch, close }: {
+export function Connections({ current, connected, disconnect, onSwitch }: {
   connected: Remote[]
   disconnect: (item: Remote) => Promise<void>
-  current: Remote | null; onSwitch: (value: Remote | null) => void; close: () => void
+  current: Remote | null; onSwitch: (value: Remote | null) => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const cloudLoginId = useRef<string | null>(null)
+  // The sign-in outlives this page; reopening Settings shows its code again.
+  const cloud = useCloudLogin()
+  const challenge = cloud.challenge
+  // The list the terminal shares; read again whenever Settings opens.
+  const [entries, setEntries] = useState<Connection[]>([])
+  const [listError, setListError] = useState('')
   useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => {
-      if (cloudLoginId.current) {
-        void cancelCloudLogin(cloudLoginId.current).catch(() => {})
-        cloudLoginId.current = null
-      }
-      element?.close()
-    }
+    let current = true
+    savedConnections().then(
+      list => { if (current) { setEntries(list); setListError('') } },
+      reason => { if (current) setListError(String(reason)) },
+    )
+    return () => { current = false }
   }, [])
-  const [entries, setEntries] = useState(savedConnections)
-  const [mode, setMode] = useState<'form' | 'cloud'>('form')
+  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => challenge ? 'cloud' : 'local')
   const [entry, setEntry] = useState<Connection>(empty)
   const [editing, setEditing] = useState('')
   const [token, setToken] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [challenge, setChallenge] = useState<CloudChallenge | null>(null)
   const [copied, setCopied] = useState(false)
+  const remaining = useSecondsUntil(challenge ? cloud.expiresAt : 0, challenge?.expiresIn ?? 0)
   const https = entry.address.startsWith('https://')
+  const cloudLive = connected.find(item => item.address === 'Nubols Cloud')
+  const editingLive = editing ? connected.find(item => item.name === editing) : undefined
 
-  function stopCloudLogin() {
-    if (cloudLoginId.current) {
-      void cancelCloudLogin(cloudLoginId.current).catch(() => {})
-      cloudLoginId.current = null
-    }
-    setChallenge(null)
-    setCopied(false)
-  }
-
-  function closeDialog() {
-    stopCloudLogin()
-    close()
-  }
-
+  // Moving between runtimes here leaves a Cloud sign-in waiting; only Cancel ends it.
   function choose(value: Connection) {
-    stopCloudLogin()
-    const live = connected.find(item => item.name === value.name)
-    if (live) { if (live.id === current?.id) close(); else onSwitch(live); return }
     setMode('form')
     setEntry(value)
     setEditing(value.name)
@@ -70,65 +55,31 @@ export function Connections({ current, connected, disconnect, onSwitch, close }:
   }
 
   function chooseCloud() {
-    const live = connected.find(item => item.address === 'Nubols Cloud')
-    if (live) { if (live.id === current?.id) close(); else onSwitch(live); return }
     setMode('cloud')
     setEditing('')
     setToken('')
     setError('')
   }
 
-  function persist(next: Connection[]) {
-    saveConnections(next)
-    setEntries(next)
+  function chooseLocal() {
+    setMode('local')
+    setEditing('')
+    setError('')
   }
 
-  useEffect(() => {
-    if (!challenge) return
-    let cancelled = false
-    let delayMs = Math.max(2000, challenge.interval * 1000)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const tick = async () => {
-      if (cancelled) return
-      try {
-        const result = await pollCloudLogin(challenge.loginId)
-        if (cancelled) return
-        if (result.status === 'connected') {
-          cloudLoginId.current = null
-          setChallenge(null)
-          onSwitch(result.remote)
-          return
-        }
-        if (result.status === 'slow_down') delayMs += 5000
-        timer = setTimeout(() => { void tick() }, delayMs)
-      } catch (reason) {
-        if (cancelled) return
-        cloudLoginId.current = null
-        setChallenge(null)
-        setError(String(reason))
-      }
-    }
-    timer = setTimeout(() => { void tick() }, delayMs)
-    return () => {
-      cancelled = true
-      if (timer) clearTimeout(timer)
-    }
-  }, [challenge, onSwitch])
+  async function reload() {
+    try { setEntries(await savedConnections()); setListError('') } catch (reason) { setListError(String(reason)) }
+  }
 
-  async function beginCloudLogin() {
-    stopCloudLogin()
-    setBusy(true)
-    setError('')
-    try {
-      const next = await startCloudLogin()
-      cloudLoginId.current = next.loginId
-      setChallenge(next)
-      void openUrl(next.verificationUrl).catch(() => {})
-    } catch (reason) {
-      setError(String(reason))
-    } finally {
-      setBusy(false)
-    }
+  async function signInWithCloud() {
+    setCopied(false)
+    const next = await beginCloudLogin()
+    if (next) void openUrl(next.verificationUrl).catch(() => {})
+  }
+
+  async function newCode() {
+    setCopied(false)
+    await beginCloudLogin()
   }
 
   async function copyCode(code: string) {
@@ -153,83 +104,127 @@ export function Connections({ current, connected, disconnect, onSwitch, close }:
     setError('')
     try {
       const active = await connect(next, token)
-      try { persist([...entries.filter(item => item.name !== editing), next]) } catch { console.warn('Could not save this connection.') }
+      // Changed or renamed: the earlier entry is replaced.
+      const earlier = entries.find(item => item.name === editing)
+      const changed = !earlier || earlier.name !== next.name || earlier.address !== next.address || earlier.workspace !== next.workspace
+      if (changed) {
+        try { await rememberConnection(next, earlier ? earlier.name : '') } catch (reason) { console.warn('Could not save this connection:', reason) }
+        await reload()
+      }
       onSwitch(active)
     } catch (reason) { setError(String(reason)) } finally { setBusy(false); setToken('') }
   }
-  const input = 'mt-1.5 w-full rounded-lg border border-white/15 bg-black/10 px-3 py-2 text-sm text-inherit'
-  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) closeDialog() }} aria-label="Runtime connections" className="max-h-[90vh] overflow-y-auto backdrop:bg-black/50 fixed inset-0 z-[160] m-auto w-[min(94vw,620px)] rounded-2xl border border-white/10 bg-[var(--color-surface-overlay)] p-5 text-[var(--color-text-primary)] shadow-2xl">
-    <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">Runtime connections</h2>
-      <button aria-label="Close" disabled={busy} onClick={closeDialog}><X size={17} /></button></div>
-    {connected.map(item => (
-      <div key={item.id} className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/15 px-3 py-2 text-xs">
-        <button type="button" disabled={busy || item.id === current?.id} onClick={() => { stopCloudLogin(); onSwitch(item) }} className="truncate text-left opacity-85">
-          <strong className="font-medium text-inherit">{item.name}</strong>{item.id === current?.id ? ' · Current' : ''}{item.workspace ? ` · ${item.workspace}` : ''}
-        </button>
-        <button type="button" disabled={busy} className="flex shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 hover:bg-white/10" aria-label={`Disconnect ${item.name}`} onClick={() => {
-          stopCloudLogin()
-          setBusy(true)
-          void disconnect(item).catch(reason => setError(String(reason))).finally(() => setBusy(false))
-        }}>
-          <Unplug size={13} />Disconnect
-        </button>
-      </div>
-    ))}
-    <fieldset disabled={busy} className="grid min-w-0 grid-cols-[36%_1fr] gap-5">
-      <div className="max-h-80 space-y-1 overflow-y-auto border-r border-white/10 pr-3 text-sm">
-        <button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10" onClick={() => { stopCloudLogin(); if (current) onSwitch(null); else close() }}><Laptop size={15} /><span className="flex-1 truncate text-left">This computer</span>{!current && <span className="text-[11px] opacity-60">Current</span>}</button>
-        <button type="button" aria-pressed={mode === 'cloud'} className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10 aria-pressed:bg-white/10" onClick={chooseCloud}><Cloud size={15} /><span className="flex-1 truncate text-left">Nubols Cloud</span>{current?.address === 'Nubols Cloud' && <span className="text-[11px] opacity-60">Current</span>}</button>
-        {entries.map(item => <button type="button" key={item.name} onClick={() => choose(item)} aria-pressed={mode === 'form' && editing === item.name}
-          className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10 aria-pressed:bg-white/10">
-          <Server size={15} /><span className="flex-1 truncate text-left">{item.name}</span>{current?.name === item.name && current.address === item.address && <span className="text-[11px] opacity-60">Current</span>}</button>)}
-        <button type="button" className="flex w-full items-center gap-2 rounded-lg p-2 hover:bg-white/10" onClick={() => choose(empty)}><Plus size={15} />New connection</button>
-      </div>
-      {mode === 'cloud' ? (
-        <div className="min-w-0 space-y-3 text-xs">
-          {challenge ? (
-            <>
-              <p className="opacity-85">Open Nubols Cloud in your browser, sign in, and enter this code to approve your workspace. Check the account and organization before approving.</p>
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-white/15 bg-black/15 px-3 py-2.5">
-                <span className="font-mono text-lg tracking-widest select-all">{challenge.userCode}</span>
-                <button type="button" className="flex items-center gap-1 rounded px-2 py-1 hover:bg-white/10" onClick={() => { void copyCode(challenge.userCode) }}>
-                  {copied ? <><Check size={13} />Copied</> : <><Copy size={13} />Copy</>}
-                </button>
-              </div>
-              <p className="break-all opacity-70">{challenge.verificationUrl}</p>
-              <p role="status" className="opacity-75">Waiting for approval (expires in 5 minutes)…</p>
-              <div className="flex items-center justify-between gap-2 pt-2">
-                <button type="button" className="rounded-lg border border-white/15 px-3 py-2 hover:bg-white/10" onClick={stopCloudLogin}>Cancel</button>
-                <button type="button" className="flex items-center gap-1.5 rounded-lg bg-[var(--color-text-primary)] px-3 py-2 text-[var(--color-surface-overlay)]" onClick={() => { void openUrl(challenge.verificationUrl).catch(() => {}) }}>
-                  Open in browser<ExternalLink size={13} />
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="opacity-85">Connect to a Nubols Cloud workspace by approving a one-time code in your browser. Access is temporary and limited to the workspace you approve.</p>
-              <p className="opacity-70">Only approve a sign-in you started. Desktop does not save Cloud access tokens.</p>
-              {error && <p role="alert" className="break-words text-red-400">{error}</p>}
-              <div className="flex justify-end pt-2">
-                <button type="button" className="flex items-center gap-2 rounded-lg bg-[var(--color-text-primary)] px-3 py-2 text-[var(--color-surface-overlay)]" onClick={() => { void beginCloudLogin() }}>
-                  {busy ? 'Starting…' : 'Sign in with Nubols Cloud'}<ArrowRight size={14} />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
-        <form className="min-w-0 space-y-3 text-xs" onSubmit={event => { event.preventDefault(); void submit() }}>
-          <label className="block">Name<input required className={input} value={entry.name} placeholder="Work" onChange={e => setEntry({ ...entry, name: e.target.value })} /></label>
-          <label className="block">Server<input required className={input} autoCapitalize="none" spellCheck={false} value={entry.address} placeholder="user@server or https://host" onChange={e => { setToken(''); setEntry({ ...entry, address: e.target.value }) }} /></label>
-          {https ? <label className="block">Runtime token<input type="password" autoComplete="off" required className={input} value={token} onChange={e => setToken(e.target.value)} /><span className="mt-1 block opacity-70">Asked each time you connect.</span></label>
-            : <label className="block">Remote folder<input className={input} value={entry.workspace} placeholder="SSH login directory" onChange={e => setEntry({ ...entry, workspace: e.target.value })} /><span className="mt-1 block opacity-70">SSH uses your trusted hosts and keys.</span></label>}
-          {error && <p role="alert" className="break-words text-red-400">{error}</p>}
-          <div className="flex items-center justify-between gap-2 pt-2">
-            {editing && <button type="button" className="flex items-center gap-1" onClick={() => { persist(entries.filter(item => item.name !== editing)); choose(empty) }}><Trash2 size={14} />Forget</button>}
-            <button type="submit" className="ml-auto flex items-center gap-2 rounded-lg bg-[var(--color-text-primary)] px-3 py-2 text-[var(--color-surface-overlay)]">{busy ? 'Connecting…' : 'Save and connect'}<ArrowRight size={14} /></button>
+  const muted = 'text-[12px] leading-5 text-[var(--color-text-muted)]'
+  const row = (selected: boolean) => 'w-full justify-start gap-2' + (selected ? ' bg-[var(--color-surface-selected)] text-[var(--color-text-primary)]' : '')
+  const currentTag = <span className="ml-auto text-[11px] text-[var(--color-text-muted)]">Current</span>
+  return <section aria-labelledby="connections-title" className="mx-auto w-full max-w-3xl space-y-4 text-[13px] text-[var(--color-text-primary)]">
+    <div>
+      <h2 id="connections-title" className="text-[15px] font-semibold">Connections</h2>
+      <p className={'mt-1 ' + muted}>Runtimes this app can use. Each session runs on the runtime it was started on.</p>
+    </div>
+    <fieldset disabled={busy} className="grid min-w-0 grid-cols-[36%_1fr] gap-5 disabled:opacity-60">
+      <nav aria-label="Runtimes" className="max-h-80 space-y-1 overflow-y-auto border-r border-[var(--color-border-subtle)] pr-3">
+        <Button variant="ghost" aria-pressed={mode === 'local'} className={row(mode === 'local')} onClick={chooseLocal}>
+          <Laptop size={15} /><span className="truncate">Local</span>{!current && currentTag}
+        </Button>
+        <Button variant="ghost" aria-pressed={mode === 'cloud'} className={row(mode === 'cloud')} onClick={chooseCloud}>
+          <Cloud size={15} /><span className="truncate">Nubols Cloud</span>{current?.address === 'Nubols Cloud' && currentTag}
+        </Button>
+        {entries.map(item => <Button key={item.name} variant="ghost" aria-pressed={mode === 'form' && editing === item.name} className={row(mode === 'form' && editing === item.name)} onClick={() => choose(item)}>
+          <Server size={15} /><span className="truncate">{item.name}</span>{current?.name === item.name && current.address === item.address && currentTag}
+        </Button>)}
+        <Button variant="ghost" aria-pressed={mode === 'form' && !editing} className={row(mode === 'form' && !editing)} onClick={() => choose(empty)}>
+          <Plus size={15} />New connection
+        </Button>
+        {listError && <FormMessage tone="danger" role="alert" className="break-words px-2">{listError}</FormMessage>}
+      </nav>
+      <div className="min-w-0 space-y-4">
+        {mode === 'local' ? <>
+          <p className={muted}>Runs on this computer, shared with the terminal: <code>nubols</code> shows the same sessions and connections. Sessions, files and provider sign-ins stay here.</p>
+          {current && <div className="flex justify-end">
+            <Button variant="primary" onClick={() => onSwitch(null)}>Use Local<ArrowRight size={14} /></Button>
+          </div>}
+        </> : mode === 'cloud' ? (cloudLive ? <>
+          <p className={muted}>Connected to Nubols Cloud{cloudLive.workspace ? ` · ${cloudLive.workspace}` : ''}.</p>
+          {connectedActions(cloudLive)}
+        </> : challenge ? <>
+          <p className={muted}>Open Nubols Cloud in your browser, sign in, and enter this code to approve your workspace. Check the account and organization before approving.</p>
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--color-surface-recessed)] px-3 py-2.5">
+            <span className="font-mono text-lg tracking-widest select-all">{challenge.userCode}</span>
+            <Button variant="ghost" size="small" onClick={() => { void copyCode(challenge.userCode) }}>
+              {copied ? <><Check size={13} />Copied</> : <><Copy size={13} />Copy</>}
+            </Button>
           </div>
-        </form>
-      )}
+          <FormMessage className="break-all">{challenge.verificationUrl}</FormMessage>
+          <FormMessage role="status">{remaining > 0
+            ? `Waiting for approval (expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')})…`
+            : 'This code has expired. Get a new code to sign in.'}</FormMessage>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={cancelPendingCloudLogin}>Cancel</Button>
+            <Button variant={remaining > 0 ? 'secondary' : 'primary'} disabled={cloud.starting} onClick={() => { void newCode() }}><RefreshCw size={13} />{cloud.starting ? 'Getting code…' : 'New code'}</Button>
+            {remaining > 0 && <Button variant="primary" onClick={() => { void openUrl(challenge.verificationUrl).catch(() => {}) }}>Open in browser<ExternalLink size={13} /></Button>}
+          </div>
+        </> : <>
+          <p className={muted}>Connect to a Nubols Cloud workspace by approving a one-time code in your browser. Access is limited to the workspace you approve and lasts until you disconnect.</p>
+          <p className={muted}>Only approve a sign-in you started. This app stays signed in until you disconnect.</p>
+          {cloud.error && <FormMessage tone="danger" role="alert" className="break-words">{cloud.error}</FormMessage>}
+          <div className="flex justify-end">
+            <Button variant="primary" disabled={cloud.starting} onClick={() => { void signInWithCloud() }}>{cloud.starting ? 'Starting…' : 'Sign in with Nubols Cloud'}<ArrowRight size={14} /></Button>
+          </div>
+        </>) : editingLive ? <>
+          <p className={muted}>Connected to {editingLive.address}{editingLive.workspace ? ` · ${editingLive.workspace}` : ''}.</p>
+          {connectedActions(editingLive)}
+        </> : <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit() }}>
+          <Field label="Name" required>
+            <Input required value={entry.name} placeholder="Work" onChange={event => setEntry({ ...entry, name: event.target.value })} />
+          </Field>
+          <Field label="Server" required>
+            <Input required autoCapitalize="none" spellCheck={false} value={entry.address} placeholder="user@server or https://host" onChange={event => { setToken(''); setEntry({ ...entry, address: event.target.value }) }} />
+          </Field>
+          {https
+            ? <Field label="Runtime token" required description="Asked each time you connect.">
+                <Input type="password" autoComplete="off" required value={token} onChange={event => setToken(event.target.value)} />
+              </Field>
+            : <Field label="Remote folder" description="SSH uses your trusted hosts and keys.">
+                <Input value={entry.workspace} placeholder="SSH login directory" onChange={event => setEntry({ ...entry, workspace: event.target.value })} />
+              </Field>}
+          {error && <FormMessage tone="danger" role="alert" className="break-words">{error}</FormMessage>}
+          <div className="flex items-center gap-2">
+            {editing && <Button variant="ghost" onClick={() => { void forgetConnection(editing).then(reload, reason => setError(String(reason))); choose(empty) }}><Trash2 size={14} />Forget</Button>}
+            <Button type="submit" variant="primary" className="ml-auto">{busy ? 'Connecting…' : 'Save and connect'}<ArrowRight size={14} /></Button>
+          </div>
+        </form>}
+      </div>
     </fieldset>
-  </dialog>
+  </section>
+
+  function connectedActions(item: Remote) {
+    return <>
+      {error && <FormMessage tone="danger" role="alert" className="break-words">{error}</FormMessage>}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={() => {
+          setBusy(true)
+          setError('')
+          void disconnect(item).catch(reason => setError(String(reason))).finally(() => setBusy(false))
+        }}><Unplug size={13} />Disconnect</Button>
+        {item.id === current?.id
+          ? null
+          : <Button variant="primary" onClick={() => onSwitch(item)}>Use {item.name}<ArrowRight size={14} /></Button>}
+      </div>
+    </>
+  }
+}
+
+/**
+ * Whole seconds left until `at` (ms since the epoch), ticking once a second,
+ * never more than `limit` (the clock may be a tick old when `at` is set).
+ */
+function useSecondsUntil(at: number, limit: number) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!at) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [at])
+  return at ? Math.min(limit, Math.max(0, Math.ceil((at - now) / 1000))) : 0
 }

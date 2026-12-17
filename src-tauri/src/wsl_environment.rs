@@ -231,7 +231,7 @@ pub async fn wsl_environment_save(
             windows::save(&app, &environment)?;
             app.state::<super::terminal::Terminals>().stop();
             if let Some(runtime) = owned.take() {
-                runtime.stop();
+                runtime.release();
             }
             *config = Err("Linux environment changed; reconnecting.".into());
             Ok(())
