@@ -21,18 +21,77 @@ export type CloudPollResult =
   | { status: 'slow_down' }
   | { status: 'connected'; remote: Remote }
 
-const storageKey = 'nubols.desktop.connections.v1'
+// Where the app kept its connections before it shared the terminal's list.
+const oldStorageKey = 'nubols.desktop.connections.v1'
 
-export function savedConnections(): Connection[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
-    return Array.isArray(saved) ? saved.filter(entry => entry && typeof entry.name === 'string'
-      && typeof entry.address === 'string' && typeof entry.workspace === 'string') : []
-  } catch { return [] }
+/**
+ * The saved connections, shared with the terminal: the local runtime keeps the
+ * list (`nubols connections` shows the same one). Throws when it is unreachable.
+ */
+export async function savedConnections(): Promise<Connection[]> {
+  const response = await localRequest('/connections')
+  if (!response.ok) throw new Error(`The local runtime could not list connections (HTTP ${response.status}).`)
+  const data: unknown = await response.json()
+  const list = data && typeof data === 'object' && Array.isArray((data as { connections?: unknown }).connections)
+    ? (data as { connections: unknown[] }).connections : []
+  const entries = list.filter((entry): entry is Connection => Boolean(entry) && typeof entry === 'object'
+    && typeof (entry as Connection).name === 'string' && typeof (entry as Connection).address === 'string'
+    && typeof (entry as Connection).workspace === 'string')
+  return [...entries, ...await shareOldConnections(entries)].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export function saveConnections(entries: Connection[]) {
-  localStorage.setItem(storageKey, JSON.stringify(entries.map(({ name, address, workspace }) => ({ name, address, workspace }))))
+/** Saves a connection, replacing `replacing` (its earlier name) if given. */
+export async function rememberConnection(entry: Connection, replacing = '') {
+  if (replacing) await forgetConnection(replacing)
+  const response = await localRequest('/connections', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: entry.name, address: entry.address, workspace: entry.workspace }),
+  })
+  if (!response.ok) throw new Error(await errorText(response, 'Could not save this connection.'))
+}
+
+export async function forgetConnection(name: string) {
+  const response = await localRequest(`/connections/${encodeURIComponent(name)}`, { method: 'DELETE' })
+  if (!response.ok && response.status !== 404) throw new Error(await errorText(response, 'Could not forget this connection.'))
+}
+
+// Connections an earlier version kept in this app only join the shared list
+// once; a name the terminal already uses keeps the terminal's.
+async function shareOldConnections(known: Connection[]): Promise<Connection[]> {
+  let old: unknown
+  try { old = JSON.parse(localStorage.getItem(oldStorageKey) ?? 'null') } catch { old = null }
+  if (!Array.isArray(old)) return []
+  const added: Connection[] = []
+  for (const entry of old) {
+    if (!entry || typeof entry.name !== 'string' || typeof entry.address !== 'string' || typeof entry.workspace !== 'string') continue
+    if (known.some(item => item.name === entry.name)) continue
+    try {
+      await rememberConnection({ name: entry.name, address: entry.address, workspace: entry.workspace })
+      added.push({ name: entry.name, address: entry.address, workspace: entry.workspace })
+    } catch (reason) { console.warn(`Could not share the connection ${entry.name}:`, reason) }
+  }
+  localStorage.removeItem(oldStorageKey)
+  return added
+}
+
+let localRuntime: Promise<{ origin: string; token: string }> | null = null
+
+function localRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  localRuntime ??= invoke<{ origin: string; token: string }>('runtime_config')
+    .catch(reason => { localRuntime = null; throw reason })
+  return localRuntime.then(({ origin, token }) => fetch(`${origin}${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${token}` },
+  }))
+}
+
+async function errorText(response: Response, fallback: string) {
+  try {
+    const data: unknown = await response.json()
+    if (data && typeof data === 'object' && typeof (data as { error?: unknown }).error === 'string') return (data as { error: string }).error
+  } catch { /* not JSON */ }
+  return fallback
 }
 
 export async function connect(entry: Connection, token: string): Promise<Remote> {
@@ -40,6 +99,56 @@ export async function connect(entry: Connection, token: string): Promise<Remote>
     address: entry.address, workspace: entry.workspace, token,
   })
   return { ...entry, id, workspace }
+}
+
+export const cloudName = 'Nubols Cloud'
+
+/** Reconnects the Cloud sign-in the app kept, or null without one. */
+export async function resumeCloud(): Promise<Remote | null> {
+  const result = await invoke<{ id: string; workspace: string } | null>('resume_cloud')
+  return result && { name: cloudName, address: cloudName, workspace: result.workspace, id: result.id }
+}
+
+const openKey = 'nubols.desktop.connections.open.v1'
+
+/** Names of the saved SSH connections open at quit; the app reopens them. */
+export function openConnections(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(openKey) ?? '[]')
+    return Array.isArray(saved) ? saved.filter(name => typeof name === 'string') : []
+  } catch { return [] }
+}
+
+/** `unreachable`: open at quit but not reachable now; tried again next start. */
+export function rememberOpen(remotes: Remote[], unreachable: string[] = []) {
+  // Only SSH reconnects without asking: HTTPS asks its token each time and
+  // Cloud keeps its own sign-in.
+  const names = remotes.filter(item => item.address !== cloudName && !item.address.startsWith('https://')).map(item => item.name)
+  try { localStorage.setItem(openKey, JSON.stringify([...new Set([...names, ...unreachable])])) } catch { /* not kept */ }
+}
+
+let restoring: Promise<{ remotes: Remote[]; unreachable: string[] }> | null = null
+
+/**
+ * Reopens the runtimes open at the last quit: Cloud from its kept sign-in, SSH
+ * connections by name. Once per app start, however often it is asked.
+ */
+export function restoreRuntimes() {
+  restoring ??= (async () => {
+    const saved = await savedConnections().catch(reason => { console.warn('Saved connections unavailable:', reason); return [] as Connection[] })
+    const ssh = openConnections().flatMap(name => saved.filter(entry => entry.name === name && !entry.address.startsWith('https://')))
+    const [cloud, ...results] = await Promise.allSettled([resumeCloud(), ...ssh.map(entry => connect(entry, ''))])
+    const remotes: Remote[] = []
+    if (cloud.status === 'fulfilled' && cloud.value) remotes.push(cloud.value)
+    else if (cloud.status === 'rejected') console.warn('Nubols Cloud is not reachable:', cloud.reason)
+    const unreachable: string[] = []
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') remotes.push(result.value)
+      else unreachable.push(ssh[index].name)
+    })
+    return { remotes, unreachable }
+  })()
+  return restoring
 }
 
 export async function startCloudLogin(): Promise<CloudChallenge> {
@@ -55,7 +164,7 @@ export async function pollCloudLogin(loginId: string): Promise<CloudPollResult> 
   if (result.status === 'connected') {
     return {
       status: 'connected',
-      remote: { name: 'Nubols Cloud', address: 'Nubols Cloud', workspace: result.workspace, id: result.id },
+      remote: { name: cloudName, address: cloudName, workspace: result.workspace, id: result.id },
     }
   }
   return result

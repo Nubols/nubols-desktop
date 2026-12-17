@@ -7,6 +7,7 @@ use std::{
 };
 use tauri::{Manager, RunEvent};
 mod runtime_endpoint;
+mod shared_runtime;
 mod remote;
 mod remote_ssh;
 mod terminal;
@@ -20,12 +21,7 @@ mod updater;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-#[cfg(windows)]
-use std::{
-    process::{Child, Command, Stdio},
-    thread,
-    time::{Duration, Instant},
-};
+use std::process::Command;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -42,49 +38,7 @@ struct RuntimeState {
     owned: Mutex<Option<OwnedRuntime>>,
 }
 
-#[cfg(unix)]
-mod native_runtime;
-
-enum OwnedRuntime {
-    #[cfg(windows)]
-    Wsl {
-        child: Child,
-        distro: String,
-        user: Option<String>,
-        pid_file: String,
-    },
-    #[cfg(unix)]
-    Native(native_runtime::NativeRuntime),
-}
-
-impl OwnedRuntime {
-    fn stop(self) {
-        match self {
-            #[cfg(unix)]
-            Self::Native(mut runtime) => runtime.stop(),
-            #[cfg(windows)]
-            Self::Wsl {
-                mut child,
-                distro,
-                user,
-                pid_file,
-            } => {
-                let mut stop = Command::new("wsl.exe");
-                stop.args(["--distribution", &distro]);
-                if let Some(user) = &user { stop.args(["--user", user]); }
-                stop.args([
-                    "--exec", "sh", "-c",
-                    r#"if test -r "$1"; then pid=$(cat "$1"); kill "$pid" 2>/dev/null || true; rm -f "$1"; fi"#,
-                    "nubols-desktop-stop", &pid_file,
-                ]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-                stop.creation_flags(CREATE_NO_WINDOW);
-                let _ = stop.status();
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
-    }
-}
+type OwnedRuntime = shared_runtime::Lease;
 
 impl RuntimeState {
     fn stop(&self) {
@@ -92,7 +46,7 @@ impl RuntimeState {
             return;
         };
         let Some(owned) = owned.take() else { return };
-        owned.stop();
+        owned.release();
     }
 }
 
@@ -111,6 +65,12 @@ async fn runtime_config(app: tauri::AppHandle) -> Result<RuntimeConfig, String> 
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The local runtime's address and token, joining it first if needed.
+pub(crate) async fn local_runtime(app: &tauri::AppHandle) -> Result<(String, String), String> {
+    let config = runtime_config(app.clone()).await?;
+    Ok((config.origin, config.token))
 }
 
 #[tauri::command]
@@ -262,141 +222,78 @@ fn workspace(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-#[cfg(windows)]
-fn start_runtime(app: &tauri::AppHandle) -> (Result<RuntimeConfig, String>, Option<OwnedRuntime>) {
-    let workspace = match workspace(app) {
-        Ok(path) => path,
-        Err(error) => return (Err(error), None),
-    };
-    let workspace_wsl = match wsl_path(&workspace) {
-        Ok(path) => path,
-        Err(error) => return (Err(error), None),
-    };
-    let nebula_dir_wsl = format!("{}/.nubols", workspace_wsl.trim_end_matches('/'));
-    let token = random_token();
-    // Imports or updates Nubols' own WSL distro on first launch and after app updates.
-    let distro = match wsl_setup::prepare(app) {
-        Ok(distro) => distro,
-        Err(error) => return (Err(error), None),
-    };
-    let binary_wsl = match wsl_runtime::stage(app, &distro, wsl_setup::active_user().as_deref()) {
-        Ok(path) => path,
-        Err(error) => return (Err(error), None),
-    };
-    let claude = match claude_setup::wrapper(app) {
-        Ok(path) => path,
-        Err(error) => return (Err(error), None),
-    };
-    let port = match runtime_endpoint::choose_port(7777) {
-        Ok(port) => port,
-        Err(error) => return (Err(error), None),
-    };
-    let port_text = port.to_string();
-    let pid_file = format!("/tmp/nubols-desktop-{}.pid", &token[..16]);
-    let user = wsl_setup::active_user();
-    let mut command = Command::new("wsl.exe");
-    command.args(["--distribution", &distro]);
-    if let Some(user) = &user { command.args(["--user", user]); }
-    command
-        .args([
-            "--cd",
-            &workspace_wsl,
-            "--exec",
-            "sh",
-            "-c",
-            r#"printf '%s\n' "$$" > "$1"; exec env NUBOLS_HTTP_PORT="$6" NUBOLS_HTTP_BIND=127.0.0.1 NUBOLS_HTTP_TOKEN="$3" NUBOLS_HTTP_ALLOWED_ORIGINS=http://tauri.localhost,https://tauri.localhost NUBOLS_CLAUDE_CODE="$7" "$2" --serve --workspace "$4" --nubols-dir "$5""#,
-            "nubols-desktop-start",
-            &pid_file,
-            &binary_wsl,
-            &token,
-            &workspace_wsl,
-            &nebula_dir_wsl,
-            &port_text,
-            &claude,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
-
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            return (Err(format!("cannot start WSL: {error}")), None);
-        }
-    };
-
-    // A freshly imported WSL distro can take a while to start the first time.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline {
-        if runtime_endpoint::api_ready(port, &token) {
-            return (
-                Ok(RuntimeConfig {
-                    origin: runtime_endpoint::origin(port),
-                    token,
-                    workspace: workspace.to_string_lossy().into_owned(),
-                }),
-                Some(OwnedRuntime::Wsl {
-                    child,
-                    distro,
-                    user,
-                    pid_file,
-                }),
-            );
-        }
-        if let Ok(Some(status)) = child.try_wait() {
-            return (
-                Err(format!("Nubols exited before its API was ready ({status})")),
-                None,
-            );
-        }
-        thread::sleep(Duration::from_millis(125));
-    }
-
-    OwnedRuntime::Wsl {
-        child,
-        distro,
-        user,
-        pid_file,
-    }
-    .stop();
-    (
-        Err(format!("Nubols did not authenticate on local port {port} within 30 seconds. The port may have been claimed during startup; try again.")),
-        None,
-    )
-}
-
-// Linux and macOS run the bundled agent directly; Windows runs it inside WSL.
-#[cfg(unix)]
+/// Joins the runtime the terminal shares (see shared_runtime), started here if
+/// nothing runs it yet.
 fn start_runtime(app: &tauri::AppHandle) -> (Result<RuntimeConfig, String>, Option<OwnedRuntime>) {
     let result = (|| {
-        let binary = runtime_binary(app)?;
         let workspace = workspace(app)?;
-        let token = random_token();
-        let runtime = native_runtime::NativeRuntime::start(&binary, &workspace, &token)?;
-        let port = runtime.port;
+        let joined = shared_runtime::join(join_command(app, &workspace)?)?;
         Ok((
             RuntimeConfig {
-                origin: runtime_endpoint::origin(port),
-                token,
+                origin: runtime_endpoint::origin(joined.port),
+                token: joined.token,
                 workspace: workspace.to_string_lossy().into_owned(),
             },
-            OwnedRuntime::Native(runtime),
+            joined.lease,
         ))
     })();
     match result {
-        Ok((config, runtime)) => (Ok(config), Some(runtime)),
+        Ok((config, lease)) => (Ok(config), Some(lease)),
         Err(error) => (Err(error), None),
     }
 }
 
+/// Development builds also answer the Vite page.
+const EXTRA_ORIGINS: &str = "http://127.0.0.1:5173";
+
+// Windows runs the agent inside WSL, as the user who runs the terminal there.
+#[cfg(windows)]
+fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
+    let workspace_wsl = wsl_path(workspace)?;
+    let old_state = format!("{}/.nubols", workspace_wsl.trim_end_matches('/'));
+    // Imports or updates Nubols' own WSL distro on first launch and after app updates.
+    let distro = wsl_setup::prepare(app)?;
+    let binary_wsl = wsl_runtime::stage(app, &distro, wsl_setup::active_user().as_deref())?;
+    let claude = claude_setup::wrapper(app)?;
+    let mut command = Command::new("wsl.exe");
+    command.args(["--distribution", &distro]);
+    if let Some(user) = wsl_setup::active_user() {
+        command.args(["--user", &user]);
+    }
+    let script = format!(
+        r#"{}cd "$HOME" 2>/dev/null; exec env NUBOLS_CLAUDE_CODE="$3" NUBOLS_HTTP_ALLOWED_ORIGINS="$4" "$2" --local-runtime"#,
+        shared_runtime::MOVE_OLD_STATE
+    );
+    command.args([
+        "--cd", "~", "--exec", "sh", "-c", &script, "nubols-desktop-join", &old_state, &binary_wsl, &claude, EXTRA_ORIGINS,
+    ]);
+    command.creation_flags(CREATE_NO_WINDOW);
+    Ok(command)
+}
+
+// Linux and macOS run the bundled agent directly.
+#[cfg(unix)]
+fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
+    let binary = runtime_binary(app)?;
+    let old_state = workspace.join(".nubols");
+    let script = format!(
+        r#"{}cd "$HOME" 2>/dev/null; exec env NUBOLS_HTTP_ALLOWED_ORIGINS="$3" "$2" --local-runtime"#,
+        shared_runtime::MOVE_OLD_STATE
+    );
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(script)
+        .arg("nubols-desktop-join")
+        .arg(old_state)
+        .arg(binary)
+        .arg(EXTRA_ORIGINS);
+    Ok(command)
+}
+
 #[cfg(not(any(windows, unix)))]
-fn start_runtime(_: &tauri::AppHandle) -> (Result<RuntimeConfig, String>, Option<OwnedRuntime>) {
-    (
-        Err("Nubols Desktop supports Windows (through WSL), Linux and macOS".into()),
-        None,
-    )
+fn join_command(_: &tauri::AppHandle, _: &Path) -> Result<Command, String> {
+    Err("Nubols Desktop supports Windows (through WSL), Linux and macOS".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -426,6 +323,7 @@ pub fn run() {
             remote::start_cloud_login,
             remote::poll_cloud_login,
             remote::cancel_cloud_login,
+            remote::resume_cloud,
             remote::disconnect_remote,
             remote::remote_request,
             remote::cancel_remote,
