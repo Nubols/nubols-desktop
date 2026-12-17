@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Connections } from './components/Connections'
 import { configureHost } from './runtime/host'
-import { remoteTransport, type Remote } from './runtime/remote'
+import { rememberOpen, remoteTransport, restoreRuntimes, type Remote } from './runtime/remote'
+import { onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
@@ -15,15 +16,22 @@ import { UpdatesDialog } from './components/UpdatesPanel'
 import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable } from '@nebula/runtime-ui'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
-import { createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
+import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
-import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor } from 'lucide-react'
+import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
 import { localUsageDataSource } from './runtime/usageDataSource'
 
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
 const DesktopTerminal = lazy(() => import('./components/workspace/DesktopTerminal').then(module => ({ default: module.DesktopTerminal })))
 const runtimeBaseUrl = import.meta.env.VITE_NUBOLS_API_BASE?.replace(/\/$/, '') || '/api'
+
+/** The runtime a window waits for: resolved once it answers /health. */
+function startupGate() {
+  let resolve!: (transport: RuntimeTransport) => void
+  const promise = new Promise<RuntimeTransport>(done => { resolve = done })
+  return { resolve, transport: createDeferredRuntimeTransport(promise) }
+}
 
 interface AppProps {
   startupError?: string
@@ -34,12 +42,24 @@ interface AppProps {
   >
 }
 
+/**
+ * The sidebar's id for a runtime. A connection's own id is new on every
+ * connect; this one stays the same across reconnects and restarts, so the
+ * sidebar's kept state (folded runtime, closed folders) finds it again.
+ * Connection names are unique and never "Local".
+ */
+function runtimeKey(item: Remote) {
+  return `connection:${item.name}`
+}
+
 export default function App({ transport: suppliedTransport, workspaceProps, startupError }: AppProps) {
   const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
   const [remote, setRemote] = useState<Remote | null>(null)
   const [connected, setConnected] = useState<Remote[]>([])
+  // Until the runtimes open at the last quit are back, their list is not rewritten.
+  const [restored, setRestored] = useState<{ unreachable: string[] } | null>(desktop ? null : { unreachable: [] })
   const [selectedChat, setSelectedChat] = useState<string | null>(null)
-  const [connectionsOpen, setConnectionsOpen] = useState(false)
+  const [settingsRequest, setSettingsRequest] = useState<{ section: string } | null>(null)
   const chrome = desktopWindowChrome()
   const windowsWsl = desktop && !remote && navigator.userAgent.includes('Windows')
   const [environmentOpen, setEnvironmentOpen] = useState(false)
@@ -60,10 +80,18 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   )
   const runtimes = useMemo(() => [
     ...(desktopTransport || suppliedTransport ? [{ id: 'local', label: 'Local', transport: localTransport }] : []),
-    ...connected.map(item => ({ id: item.id, label: item.name, transport: remoteTransport(item.id) })),
+    ...connected.map(item => ({ id: runtimeKey(item), label: item.name, transport: remoteTransport(item.id) })),
   ], [connected, desktopTransport, suppliedTransport, localTransport])
   const transport = useMemo(() => remote ? remoteTransport(remote.id) : localTransport, [remote, localTransport])
-  const usageDataSource = useMemo(() => localUsageDataSource(transport, remote?.id), [transport, remote])
+  // The workspace mounts at once on a transport that waits for the runtime,
+  // so it shows its own loading skeletons while Nubols starts, then fills in.
+  // Each runtime, and each retry after a failed start, gets a new gate.
+  const [startAttempt, setStartAttempt] = useState(0)
+  const startupKey = `${remote?.id ?? 'local'}:${startAttempt}`
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const startup = useMemo(() => startupGate(), [startupKey])
+  useEffect(() => { if (runtimeState === 'ready' && !runtimeError) startup.resolve(transport) }, [runtimeState, runtimeError, transport, startup])
+  const usageDataSource = useMemo(() => localUsageDataSource(startup.transport, remote?.id), [startup, remote])
 
   useEffect(() => {
     if (!desktop || suppliedTransport || remote || desktopTransport) return
@@ -93,6 +121,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   const retryRuntime = useCallback(async () => {
     setRuntimeState('checking')
+    setStartAttempt(attempt => attempt + 1)
+    setSettingsRequest(null)
     if (desktop && !remote) {
       try {
         setDesktopTransport(await configureDesktopRuntime())
@@ -114,16 +144,36 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   }, [retryRuntime, setEnvironmentOpen, setRuntimeError, setDesktopTransport])
 
   const switchRuntime = useCallback((next: Remote | null, chat: string | null = null) => {
-    setConnectionsOpen(false)
     setRuntimeError(undefined)
     setRuntimeState('checking')
     setWorkspaceTools(null)
+    // The workspace remounts for the new runtime: a kept Settings request
+    // would open Settings again there.
+    setSettingsRequest(null)
     setEnvironmentOpen(false)
     configureHost(next ? JSON.stringify([next.address, next.workspace]) : null)
     if (next) setConnected(items => items.some(item => item.id === next.id) ? items : [...items, next])
     setSelectedChat(chat)
     setRemote(next)
   }, [setWorkspaceTools, setEnvironmentOpen])
+
+  useEffect(() => {
+    if (!desktop) return
+    let live = true
+    void restoreRuntimes().then(({ remotes, unreachable }) => {
+      if (!live) return
+      setConnected(items => [...items, ...remotes.filter(item => !items.some(other => other.name === item.name))])
+      setRestored({ unreachable })
+    })
+    return () => { live = false }
+  }, [desktop])
+  useEffect(() => { if (restored) rememberOpen(connected, restored.unreachable) }, [connected, restored])
+
+  // A Cloud sign-in approved while Settings is closed still switches to it.
+  useEffect(() => {
+    onCloudLoginConnected(remote => switchRuntime(remote))
+    return () => onCloudLoginConnected(null)
+  }, [switchRuntime])
 
   async function disconnect(item: Remote) {
     await invoke('disconnect_remote', { id: item.id })
@@ -132,9 +182,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   }
 
   return (
-    <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: (workspaceTools ? 1 : 0) + 1 }) : undefined}>
-      {desktop && <DesktopTitleBar remote={remote} onConnect={() => setConnectionsOpen(true)} chrome={chrome} workspaceTools={workspaceTools} dragRegion={choosingEnvironment || availability !== 'ready'} />}
-      {connectionsOpen && <Connections connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} close={() => setConnectionsOpen(false)} />}
+    <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: workspaceTools ? 1 : 0 }) : undefined}>
+      {desktop && <DesktopTitleBar chrome={chrome} workspaceTools={workspaceTools} dragRegion={choosingEnvironment || availability === 'unavailable'} />}
       {desktop && <UpdateNotice />}
       {updatesOpen && <UpdatesDialog onClose={() => setUpdatesOpen(false)} />}
       {backgroundVisible && <NebulaBackground fade={0} variant="classic" palette="graphite" resolutionScale={0.5} />}
@@ -154,46 +203,59 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
         <div className="w-full max-w-lg rounded-[var(--radius-surface)] bg-[var(--color-surface-overlay)] p-5">
           <WslEnvironmentSettings onApplied={environmentApplied} onClose={needsEnvironment ? undefined : () => setEnvironmentOpen(false)} />
         </div>
-      </div> : availability === 'ready' ? (
+      </div> : availability !== 'unavailable' ? (
         <Suspense fallback={<div className="relative z-[2] h-[var(--runtime-viewport-height,100dvh)] w-full bg-transparent" />}>
           <WorkspaceApp
-            key={remote?.id ?? 'local'}
-            additionalSettingsSections={windowsWsl ? [{
+            key={startupKey}
+            additionalSettingsSections={desktop ? [{
+              id: 'connections', label: 'Connections', group: 'Desktop', icon: <Server size={14} />,
+              content: <Connections connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
+            }, ...windowsWsl ? [{
               id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
-            }] : undefined}
+            }] : []] : undefined}
+            settingsRequest={settingsRequest}
             enableWelcome={desktop && !remote}
             initialChat={selectedChat}
             runtimeDirectory={desktop ? {
+              id: remote ? runtimeKey(remote) : 'local',
               label: remote?.name ?? 'Local',
-              manage: () => setConnectionsOpen(true),
-              peers: runtimes.filter(item => item.id !== (remote?.id ?? 'local')),
+              // Fixed order: switching runtime does not move them in the sidebar.
+              order: runtimes.map(item => item.id),
+              manage: () => setSettingsRequest({ section: 'connections' }),
+              select: id => {
+                if (id === 'local') return switchRuntime(null)
+                const owner = connected.find(item => runtimeKey(item) === id)
+                if (owner) switchRuntime(owner)
+              },
+              peers: runtimes.filter(item => item.id !== (remote ? runtimeKey(remote) : 'local')),
               open: (id, chat) => {
                 if (id === 'local') return switchRuntime(null, chat)
-                const owner = connected.find(item => item.id === id)
+                const owner = connected.find(item => runtimeKey(item) === id)
                 if (owner) switchRuntime(owner, chat)
               },
             } : undefined}
             {...workspaceProps}
-            transport={transport}
-            identityMenuItems={desktop ? [{ label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setEnvironmentOpen(true) }] : [])] : undefined}
+            transport={startup.transport}
+            identityMenuItems={desktop ? [{ label: 'Connections', icon: <Server size={14} />, onSelect: () => setSettingsRequest({ section: 'connections' }) }, { label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setEnvironmentOpen(true) }] : [])] : undefined}
             externalNavigation={desktop ? [{
               id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={13} />,
               background: dashboardOverShader ? 'shader' : 'plain', onSelect: () => {},
               content: ({ openChat, active }) => <PersonalDashboard active={active} dataSource={usageDataSource} onOpenSession={openChat} onBackgroundChange={setDashboardOverShader} />,
-            }, ...remote ? [] : [{
+            }, {
+              // On another runtime its shells run there, through the Runtime API.
               id: 'terminal', label: 'Terminal', icon: <TerminalIcon size={13} />,
               rightPanel: true, onSelect: () => {},
-              content: ({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) => <Suspense fallback={<div className="p-3 text-xs">Starting terminal…</div>}><DesktopTerminal active={active} agentTerminal={agentTerminal} /></Suspense>,
-            }]] : undefined}
+              content: ({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) => <Suspense fallback={<div className="p-3 text-xs">Starting terminal…</div>}><DesktopTerminal active={active} agentTerminal={agentTerminal} remote={Boolean(remote)} /></Suspense>,
+            }] : undefined}
             onBackgroundVisibilityChange={setBackgroundVisible}
             onWorkspaceToolsChange={desktop ? setWorkspaceTools : undefined}
           />
         </Suspense>
       ) : (
-        availability !== 'checking' && isWslMissing(runtimeError)
+        isWslMissing(runtimeError)
           ? <WslSetup error={runtimeError ?? ''} onRetry={retryRuntime} />
-          : <RuntimeUnavailable checking={availability === 'checking'} onRetry={retryRuntime} error={runtimeError}
+          : <RuntimeUnavailable checking={false} onRetry={retryRuntime} error={runtimeError}
               actions={windowsWsl ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Linux environment</Button> : undefined} />
       )}
     </div>

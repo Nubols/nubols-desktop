@@ -3,14 +3,16 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import {
   cancelCloudLogin,
   pollCloudLogin,
+  forgetConnection,
+  rememberConnection,
   remoteTransport,
-  saveConnections,
   savedConnections,
   startCloudLogin,
 } from '../src/runtime/remote'
 
 const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
 const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+const realFetch = globalThis.fetch
 function restore(key: string, value: PropertyDescriptor | undefined) {
   if (value) Object.defineProperty(globalThis, key, value)
   else Reflect.deleteProperty(globalThis, key)
@@ -19,19 +21,58 @@ afterEach(() => {
   if (typeof window !== 'undefined') clearMocks()
   restore('window', before)
   restore('localStorage', storage)
+  globalThis.fetch = realFetch
 })
 
-test('only connection metadata persists', () => {
-  let stored = ''
+test('connections are the list the terminal shares, and only their metadata', async () => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { crypto } })
+  mockIPC(cmd => {
+    if (cmd === 'runtime_config') return { origin: 'http://127.0.0.1:4100', token: 'local-token', workspace: '/w' }
+    throw new Error('unexpected command: ' + cmd)
+  })
+  // What an earlier version kept in the app alone.
+  let old: string | null = JSON.stringify([
+    { name: 'Office', address: 'me@office', workspace: '/srv' },
+    { name: 'Shared', address: 'me@elsewhere', workspace: '' },
+  ])
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    setItem: (_: string, value: string) => { stored = value },
-    getItem: () => stored,
+    getItem: () => old,
+    removeItem: () => { old = null },
   } })
-  const runtime = { name: 'Office', address: 'https://example.org', workspace: '', id: 'temporary', token: 'private' }
-  saveConnections([runtime])
-  expect(savedConnections()).toEqual([{ name: 'Office', address: 'https://example.org', workspace: '' }])
-  expect(stored).not.toContain('private')
-  expect(stored).not.toContain('temporary')
+  const list = new Map([['Shared', { name: 'Shared', address: 'me@shared', workspace: '' }]])
+  const calls: string[] = []
+  globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET'
+    calls.push(`${method} ${input}`)
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer local-token')
+    if (method === 'POST') {
+      const body = JSON.parse(String(init.body))
+      expect(Object.keys(body).sort()).toEqual(['address', 'name', 'workspace'])
+      list.set(body.name, body)
+      return new Response(JSON.stringify(body), { status: 201 })
+    }
+    if (method === 'DELETE') {
+      const name = decodeURIComponent(input.split('/').pop() ?? '')
+      return new Response(null, { status: list.delete(name) ? 204 : 404 })
+    }
+    return new Response(JSON.stringify({ connections: [...list.values()] }), { status: 200 })
+  }) as typeof fetch
+
+  // The terminal's entry keeps its name; the other old one joins, once.
+  expect(await savedConnections()).toEqual([
+    { name: 'Office', address: 'me@office', workspace: '/srv' },
+    { name: 'Shared', address: 'me@shared', workspace: '' },
+  ])
+  expect(old).toBeNull()
+  expect(calls.filter(call => call.startsWith('POST'))).toEqual(['POST http://127.0.0.1:4100/connections'])
+  expect((await savedConnections()).map(entry => entry.name)).toEqual(['Office', 'Shared'])
+
+  const runtime = { name: 'Lab', address: 'me@lab', workspace: '', id: 'temporary', token: 'private' }
+  await rememberConnection(runtime, 'Office')
+  expect(list.has('Office')).toBe(false)
+  expect(list.get('Lab')).toEqual({ name: 'Lab', address: 'me@lab', workspace: '' })
+  await forgetConnection('Lab')
+  expect(list.has('Lab')).toBe(false)
 })
 
 test('native transport streams frames, uploads bytes and cancels pending requests', async () => {
