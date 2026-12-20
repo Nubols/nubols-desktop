@@ -231,7 +231,9 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
       <span>{status}</span>
       {closed && !setupAction && <button type="button" onClick={() => setGeneration(value => value + 1)} className="text-[var(--color-text-primary)]">Restart shell</button>}
     </div>}
-    <div ref={host} aria-label="Workspace terminal" className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden p-2">
+      <div ref={host} aria-label="Workspace terminal" className="h-full w-full min-h-0 min-w-0 overflow-hidden" />
+    </div>
   </div>
 }
 
@@ -265,12 +267,26 @@ function RuntimeShellSession({ active }: { active: boolean }) {
  * A terminal the agent started, drawn like the user's shells. A background
  * command only shows its output; a REPL also takes what is typed.
  */
-export function AgentTerminalSession({ active, chat, name, label }: { active: boolean; chat: string; name: string; label?: string }) {
+export function AgentTerminalSession({ active, chat, name, label, onOutput, onExit }: {
+  active: boolean
+  chat: string
+  name: string
+  label?: string
+  onOutput?: (chunk: Uint8Array) => void
+  onExit?: (result: { code?: number | null; error?: string }) => void
+}) {
   const host = useRef<HTMLDivElement>(null)
   const fit = useRef<() => void>(() => {})
   const terminalRef = useRef<Terminal | null>(null)
   const activeRef = useRef(active)
+  const onOutputRef = useRef(onOutput)
+  const onExitRef = useRef(onExit)
   const [status, setStatus] = useState('Connecting…')
+
+  useEffect(() => {
+    onOutputRef.current = onOutput
+    onExitRef.current = onExit
+  }, [onOutput, onExit])
 
   useEffect(() => {
     if (!host.current) return
@@ -300,13 +316,22 @@ export function AgentTerminalSession({ active, chat, name, label }: { active: bo
           if (activeRef.current) terminal.focus()
         }
       },
-      onOutput: data => { if (!disposed) terminal.write(data) },
+      onOutput: data => {
+        if (disposed) return
+        terminal.write(data)
+        onOutputRef.current?.(data)
+      },
       onExit: code => {
         if (disposed) return
         terminal.options.disableStdin = true
         setStatus(`Exited with code ${code}`)
+        onExitRef.current?.({ code })
       },
-      onError: error => { if (!disposed) setStatus(/404/.test(error.message) ? 'This terminal has ended.' : error.message) },
+      onError: error => {
+        if (disposed) return
+        setStatus(/404/.test(error.message) ? 'This terminal has ended.' : error.message)
+        onExitRef.current?.({ error: error.message })
+      },
     })
     const resize = () => {
       if (disposed || !activeRef.current || !host.current?.clientWidth || !host.current.clientHeight) return
@@ -357,6 +382,8 @@ export function AgentTerminalSession({ active, chat, name, label }: { active: bo
 
   return <div className="relative flex h-full min-h-0 w-full flex-col">
     {status && <div role="status" className="absolute left-2 right-2 top-2 z-10 rounded bg-[var(--color-surface-sidebar)] px-3 py-2 text-xs text-[var(--color-text-muted)]">{status}</div>}
-    <div ref={host} aria-label={label ?? `Agent terminal ${name}`} className="min-h-0 min-w-0 flex-1 overflow-hidden p-2" />
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden p-2">
+      <div ref={host} aria-label={label ?? `Agent terminal ${name}`} className="h-full w-full min-h-0 min-w-0 overflow-hidden" />
+    </div>
   </div>
 }

@@ -1,14 +1,28 @@
 import { invoke } from '@tauri-apps/api/core'
 import { configureRuntimeHostServices } from '@nebula/runtime-ui'
+import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { readClipboardImage } from './clipboard'
-import { DesktopClaudeSetup } from '../components/workspace/DesktopClaudeSetup'
+import { DesktopAntigravitySetup, DesktopClaudeSetup } from '../components/workspace/DesktopClaudeSetup'
+
+let activeHostTransport: RuntimeTransport | null = null
+
+export function setHostTransport(transport: RuntimeTransport | null) {
+  activeHostTransport = transport
+}
+
+export function getHostTransport(): RuntimeTransport | null {
+  return activeHostTransport
+}
 
 export function configureHost(remote: string | null) {
   configureRuntimeHostServices({
     interceptExternalLinks: true,
-    claudeSetup: remote ? undefined : DesktopClaudeSetup,
-    claudeEnvironmentLabel: navigator.userAgent.includes('Windows') ? 'the selected WSL environment' : 'this computer',
+    claudeSetup: DesktopClaudeSetup,
+    antigravitySetup: DesktopAntigravitySetup,
+    claudeEnvironmentLabel: remote
+      ? 'this remote environment'
+      : navigator.userAgent.includes('Windows') ? 'the selected WSL environment' : 'this computer',
     readClipboardImage,
     openExternalUrl: openUrl,
     chooseDirectory: remote ? undefined : () => invoke<string | null>('pick_project_directory'),

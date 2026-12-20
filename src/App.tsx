@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Connections } from './components/Connections'
-import { configureHost } from './runtime/host'
+import { configureHost, setHostTransport } from './runtime/host'
 import { rememberOpen, remoteTransport, restoreRuntimes, type Remote } from './runtime/remote'
 import { onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
@@ -90,6 +90,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const startupKey = `${remote?.id ?? 'local'}:${startAttempt}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const startup = useMemo(() => startupGate(), [startupKey])
+  useEffect(() => { setHostTransport(startup.transport) }, [startup])
   useEffect(() => { if (runtimeState === 'ready' && !runtimeError) startup.resolve(transport) }, [runtimeState, runtimeError, transport, startup])
   const usageDataSource = useMemo(() => localUsageDataSource(startup.transport, remote?.id), [startup, remote])
 
@@ -207,6 +208,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
         <Suspense fallback={<div className="relative z-[2] h-[var(--runtime-viewport-height,100dvh)] w-full bg-transparent" />}>
           <WorkspaceApp
             key={startupKey}
+            environment={remote ? 'remote' : 'local'}
             additionalSettingsSections={desktop ? [{
               id: 'connections', label: 'Connections', group: 'Desktop', icon: <Server size={14} />,
               content: <Connections connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
