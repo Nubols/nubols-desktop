@@ -1,10 +1,68 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, type ClaudeSetupProps } from '@nebula/runtime-ui'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { DesktopTerminalSession } from './DesktopTerminal'
+import { AgentTerminalSession, DesktopTerminalSession } from './DesktopTerminal'
 import { createClaudeLinkReader } from './claudeSetupLinks'
+import { getHostTransport } from '../../runtime/host'
 
-export function DesktopClaudeSetup({ action, onExit }: ClaudeSetupProps) {
+function RuntimeLoginTerminal({ route, label, onOutput, onExit }: {
+  route: '/auth/claude' | '/auth/antigravity'
+  label: string
+  onOutput?: (chunk: Uint8Array) => void
+  onExit?: (result: { code?: number | null; error?: string }) => void
+}) {
+  const [session, setSession] = useState<{ chat: string; terminal: string } | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const transport = getHostTransport()
+    let disposed = false
+    let opened: { chat: string; terminal: string } | null = null
+    const start = transport
+      ? transport.request(route, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rows: 24, columns: 80, term: 'xterm-256color' }),
+        })
+      : Promise.reject(new Error('Runtime transport is not ready.'))
+    void start.then(async response => {
+      const payload = await response.json().catch(() => null) as { chat?: string; terminal?: string; error?: string } | null
+      if (!response.ok || !payload?.chat || !payload?.terminal) {
+        throw new Error(payload?.error || `Could not start ${label} sign-in (HTTP ${response.status}).`)
+      }
+      if (disposed) {
+        await transport?.request(
+          `/chat/${encodeURIComponent(payload.chat)}/terminals/${encodeURIComponent(payload.terminal)}/stop`,
+          { method: 'POST' },
+        ).catch(() => {})
+        return
+      }
+      opened = { chat: payload.chat, terminal: payload.terminal }
+      setSession(opened)
+    }).catch(reason => {
+      if (disposed) return
+      const msg = reason instanceof Error ? reason.message : `Could not start ${label} sign-in.`
+      setError(msg)
+      onExit?.({ error: msg })
+    })
+    return () => {
+      disposed = true
+      if (opened && transport) {
+        const { chat, terminal } = opened
+        void transport.request(
+          `/chat/${encodeURIComponent(chat)}/terminals/${encodeURIComponent(terminal)}/stop`,
+          { method: 'POST' },
+        ).catch(() => {})
+      }
+    }
+  }, [route, label, onExit])
+
+  if (error) return <div role="alert" className="p-3 text-xs text-[var(--color-status-danger)]">{error}</div>
+  if (!session) return <div role="status" className="p-3 text-xs text-[var(--color-text-muted)]">Starting {label} sign-in…</div>
+  return <AgentTerminalSession active chat={session.chat} name={session.terminal} label={`${label} sign-in`} onOutput={onOutput} onExit={onExit} />
+}
+
+function RuntimeCliSetup({ route, label, action, onExit }: ClaudeSetupProps & { route: '/auth/claude' | '/auth/antigravity'; label: string }) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
   const open = useCallback(async (link: string) => {
@@ -14,17 +72,26 @@ export function DesktopClaudeSetup({ action, onExit }: ClaudeSetupProps) {
   const output = useMemo(() => createClaudeLinkReader((link, first) => {
     if (action !== 'login') return
     setUrl(link)
-    // Native Claude can open its browser itself; WSL needs the Windows host.
-    if (navigator.userAgent.includes('Windows') && first) void open(link)
+    if (first) void open(link)
   }), [action, open])
   return <div className="flex min-w-0 flex-col">
     {action === 'login' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 text-xs text-[var(--color-text-muted)]">
-      <p>Finish in your browser. If it does not open, copy Claude’s sign-in URL below. Paste a code here if requested.</p>
+      <p>Finish in your browser. If it does not open, copy the sign-in URL below. Paste a code here if requested.</p>
       {url && <Button type="button" variant="secondary" className="h-8" onClick={() => { void open(url) }}>Open sign-in</Button>}
     </div>}
     {error && <p role="alert" className="px-3 pt-2 text-xs text-[var(--color-status-danger)]">{error}</p>}
     <div className="h-72 min-w-0">
-      <DesktopTerminalSession active setupAction={action} onOutput={output} onExit={onExit} />
+      {action === 'login'
+        ? <RuntimeLoginTerminal route={route} label={label} onOutput={output} onExit={onExit} />
+        : <DesktopTerminalSession active setupAction={action} onOutput={output} onExit={onExit} />}
     </div>
   </div>
+}
+
+export function DesktopClaudeSetup(props: ClaudeSetupProps) {
+  return <RuntimeCliSetup {...props} route="/auth/claude" label="Claude" />
+}
+
+export function DesktopAntigravitySetup(props: ClaudeSetupProps) {
+  return <RuntimeCliSetup {...props} route="/auth/antigravity" label="Antigravity" />
 }
