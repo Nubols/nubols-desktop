@@ -1,6 +1,6 @@
 [package]
 name = "nubols-desktop"
-version = "0.3.2"
+version = "0.3.3"
 description = "Native Windows, Linux and macOS shell for the standalone Nubols runtime"
 authors = ["Nubols"]
 edition = "2021"
