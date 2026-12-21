@@ -205,6 +205,9 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     tailwindcss(),
   ],
   server: {
+    // Tauri polls http://127.0.0.1:5173/; bind IPv4 explicitly so Windows
+    // doesn't leave Vite listening only on ::1 (localhost).
+    host: mode === 'desktop' ? '127.0.0.1' : undefined,
     // Rust build output holds tens of thousands of folders; watching it makes
     // startup crawl. Neither it nor the frontend's dependencies are app source.
     watch: { ignored: ['**/src-tauri/target/**', '**/src-tauri/gen/**', '**/nubols-frontend/node_modules/**', '**/nubols-frontend/dist/**'] },

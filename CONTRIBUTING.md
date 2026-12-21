@@ -16,6 +16,25 @@ platform and the actual artifacts before distribution; local Linux/WSL checks
 do not certify Windows or macOS. Keep missing checks explicit. A green hosted
 workflow does not replace real compatibility or installer evidence.
 
+### Mandatory staging preview before tagging or pushing to `main`
+
+**Do not tag a release or push to `main` until you have built and visually
+verified the real staging Desktop app locally** (never rely on mock pages or a
+browser tab without Tauri/terminal support):
+
+~~~sh
+bun run preview:staging              # Windows WebView2 on WSL; Linux GTK on Linux
+bun run preview:staging -- --windows # Explicit Windows native preview from WSL
+bun run preview:staging -- --linux   # Explicit Linux GTK preview
+bun run preview:staging -- --build   # Local portable/installer bundle
+~~~
+
+This launches the real native Tauri Desktop app against the sibling
+`../nubols-frontend` UI and `../nubols-agent/nubols` runtime
+(`NUBOLS_DESKTOP_RUNTIME`). In the app window, open the **Terminal** panel,
+switch chats, inspect diffs/tooltips, and run a real turn before creating a
+version tag or pushing to `main`.
+
 Install the pinned Bun/Rust tools and platform SDKs, then run from the repository
 root:
 

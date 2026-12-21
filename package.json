@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "test": "bun test",
     "preview": "vite preview",
-    "desktop:build:linux": "tauri build --config src-tauri/tauri.linux.conf.json"
+    "desktop:build:linux": "tauri build --config src-tauri/tauri.linux.conf.json",
+    "preview:staging": "bash scripts/preview-staging.sh"
   },
   "dependencies": {
     "@nebula/runtime-ui": "file:vendor/nebula-runtime-ui-0.3.3.tgz",
