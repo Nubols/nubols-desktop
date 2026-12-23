@@ -1,7 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Maximize2, Minimize2, Minus, PanelLeft, X } from 'lucide-react'
 import type { WindowChrome } from '@nebula/runtime-ui'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@nebula/runtime-ui/primitives'
+
+/** The app's own tooltip, above the title bar; `title` would show the system's. */
+function ControlTooltip({ label, children }: { label: string; children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="bottom" className="z-[140]">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 /**
  * Standalone desktop chrome; never mounted by the shared runtime UI.
@@ -52,14 +63,16 @@ export function DesktopTitleBar({ chrome = 'controls-right', workspaceTools, dra
       <div data-tauri-drag-region className={`desktop-caption-drag-region ${dragRegion ? 'pointer-events-auto' : 'pointer-events-none'} flex h-full min-w-0 flex-1 items-center ${drawControls ? 'px-4' : 'pl-20 pr-4'}`}>
         {error && <span role="alert" className="pointer-events-none truncate text-xs">{error}</span>}
       </div>
+      <TooltipProvider delayDuration={400}>
       <div className="app-heading-blob desktop-window-controls pointer-events-auto flex h-full shrink-0">
-      {workspaceTools && <button type="button" aria-label={workspaceTools.open ? 'Close workspace tools' : 'Open workspace tools'} aria-expanded={workspaceTools.open} title="Workspace tools" className="desktop-window-button" onClick={workspaceTools.toggle}><PanelLeft size={14} className="rotate-180" /></button>}
+      {workspaceTools && <ControlTooltip label="Workspace tools"><button type="button" aria-label={workspaceTools.open ? 'Close workspace tools' : 'Open workspace tools'} aria-expanded={workspaceTools.open} className="desktop-window-button" onClick={workspaceTools.toggle}><PanelLeft size={14} className="rotate-180" /></button></ControlTooltip>}
       {drawControls && <>
-        <button type="button" aria-label="Minimize window" title="Minimize" className="desktop-window-button" onClick={() => { void act('minimize') }}><Minus size={15} /></button>
-        <button type="button" aria-label={maximized ? 'Restore window' : 'Maximize window'} title={maximized ? 'Restore' : 'Maximize'} className="desktop-window-button" onClick={() => { void act('maximize') }}>{maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button>
-        <button type="button" aria-label="Close window" title="Close" className="desktop-window-button desktop-window-button-close" onClick={() => { void act('close') }}><X size={16} /></button>
+        <ControlTooltip label="Minimize"><button type="button" aria-label="Minimize window" className="desktop-window-button" onClick={() => { void act('minimize') }}><Minus size={15} /></button></ControlTooltip>
+        <ControlTooltip label={maximized ? 'Restore' : 'Maximize'}><button type="button" aria-label={maximized ? 'Restore window' : 'Maximize window'} className="desktop-window-button" onClick={() => { void act('maximize') }}>{maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button></ControlTooltip>
+        <ControlTooltip label="Close"><button type="button" aria-label="Close window" className="desktop-window-button desktop-window-button-close" onClick={() => { void act('close') }}><X size={16} /></button></ControlTooltip>
       </>}
       </div>
+      </TooltipProvider>
     </header>
   )
 }
