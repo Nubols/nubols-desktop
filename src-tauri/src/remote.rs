@@ -91,6 +91,12 @@ fn build_http_client() -> Result<Client, String> {
         .read_timeout(Duration::from_secs(60))
         // Retire idle connections before the server's keep-alive (75 s) does.
         .pool_idle_timeout(Duration::from_secs(30))
+        // With HTTP/2 every request and stream shares one connection, so
+        // opening a chat waits for no new handshakes. A dead one is noticed
+        // by its missing ping replies instead of holding everything up.
+        .http2_keep_alive_interval(Duration::from_secs(10))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .http2_keep_alive_while_idle(true)
         .no_proxy()
         .build()
         .map_err(|_| "Cannot start runtime client.".into())
