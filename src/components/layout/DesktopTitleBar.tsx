@@ -64,7 +64,8 @@ export function DesktopTitleBar({ chrome = 'controls-right', workspaceTools, dra
         {error && <span role="alert" className="pointer-events-none truncate text-xs">{error}</span>}
       </div>
       <TooltipProvider delayDuration={400}>
-      <div className="app-heading-blob desktop-window-controls pointer-events-auto flex h-full shrink-0">
+      {/* The dark blur keeps the buttons readable over the chat; the open tools panel is plain behind them. */}
+      <div className={`${workspaceTools?.open ? '' : 'app-heading-blob '}desktop-window-controls pointer-events-auto flex h-full shrink-0`}>
       {workspaceTools && <ControlTooltip label="Workspace tools"><button type="button" aria-label={workspaceTools.open ? 'Close workspace tools' : 'Open workspace tools'} aria-expanded={workspaceTools.open} className="desktop-window-button" onClick={workspaceTools.toggle}><PanelLeft size={14} className="rotate-180" /></button></ControlTooltip>}
       {drawControls && <>
         <ControlTooltip label="Minimize"><button type="button" aria-label="Minimize window" className="desktop-window-button" onClick={() => { void act('minimize') }}><Minus size={15} /></button></ControlTooltip>
