@@ -72,6 +72,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [settingsRequest, setSettingsRequest] = useState<{ section: string } | null>(null)
   const chrome = desktopWindowChrome()
   const windowsWsl = desktop && !remote && navigator.userAgent.includes('Windows')
+  // Only while the runtime cannot start: Settings, which has the same form, needs it running.
   const [environmentOpen, setEnvironmentOpen] = useState(false)
   const [updatesOpen, setUpdatesOpen] = useState(false)
   const [runtimeState, setRuntimeState] = useState<'checking' | 'ready' | 'unavailable'>('checking')
@@ -82,8 +83,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [dashboardOverShader, setDashboardOverShader] = useState(true)
   const [workspaceTools, setWorkspaceTools] = useState<{ open: boolean; toggle: () => void } | null>(null)
   const needsEnvironment = windowsWsl && Boolean(runtimeError?.startsWith(WSL_SELECTION_REQUIRED))
-  const choosingEnvironment = windowsWsl && (environmentOpen || needsEnvironment)
   const availability = runtimeError ? 'unavailable' : runtimeState
+  const choosingEnvironment = windowsWsl && (needsEnvironment || (environmentOpen && availability === 'unavailable'))
   const localTransport = useMemo(
     () => desktopTransport ?? suppliedTransport ?? createLocalRuntimeTransport({ origin: runtimeBaseUrl }),
     [desktopTransport, suppliedTransport],
@@ -251,7 +252,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             } : undefined}
             {...workspaceProps}
             transport={startup.transport}
-            identityMenuItems={desktop ? [{ label: 'Connections', icon: <Server size={14} />, onSelect: () => setSettingsRequest({ section: 'connections' }) }, { label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setEnvironmentOpen(true) }] : [])] : undefined}
+            identityMenuItems={desktop ? [{ label: 'Connections', icon: <Server size={14} />, onSelect: () => setSettingsRequest({ section: 'connections' }) }, { label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'linux-environment' }) }] : [])] : undefined}
             externalNavigation={desktop ? [{
               id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={13} />,
               background: dashboardOverShader ? 'shader' : 'plain', onSelect: () => {},

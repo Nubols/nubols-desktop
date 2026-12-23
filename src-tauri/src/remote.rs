@@ -543,6 +543,9 @@ pub enum Frame {
         bytes: String,
     },
     End,
+    Failed {
+        error: String,
+    },
 }
 
 fn endpoint(base: &str, path: &str) -> Result<Url, String> {
@@ -573,7 +576,7 @@ pub fn cancel_remote(state: State<'_, Connections>, id: String, request: String)
     cancel(&state, &id, &request);
 }
 
-async fn forward(builder: reqwest::RequestBuilder, channel: Channel<Frame>) -> Result<(), String> {
+async fn forward(builder: reqwest::RequestBuilder, channel: &Channel<Frame>) -> Result<(), String> {
     let mut response = builder
         .send()
         .await
@@ -619,8 +622,13 @@ async fn forward(builder: reqwest::RequestBuilder, channel: Channel<Frame>) -> R
         .map_err(|_| "Window closed.".into())
 }
 
+/// Registers the request and returns; the answer, or its failure, arrives on
+/// `channel`. The window cancels only after this has returned, so a cancel
+/// always finds its request: one that came first was lost, and the stream then
+/// stayed open and held one of the runtime's stream places for good.
 #[tauri::command]
 pub async fn remote_request(
+    app: tauri::AppHandle,
     state: State<'_, Connections>,
     input: Request,
     channel: Channel<Frame>,
@@ -667,10 +675,17 @@ pub async fn remote_request(
         active.pending.insert(input.request.clone(), tx);
         builder
     };
-    let result =
-        tokio::select! { _=rx=>Err("Cancelled".into()), result=forward(builder,channel)=>result };
-    cancel(&state, &input.id, &input.request);
-    result
+    tauri::async_runtime::spawn(async move {
+        let result = tokio::select! {
+            _ = rx => Err("Cancelled".to_string()),
+            result = forward(builder, &channel) => result,
+        };
+        if let Err(error) = result {
+            let _ = channel.send(Frame::Failed { error });
+        }
+        cancel(&app.state::<Connections>(), &input.id, &input.request);
+    });
+    Ok(())
 }
 
 #[cfg(test)]

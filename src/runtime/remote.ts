@@ -175,7 +175,7 @@ export async function cancelCloudLogin(loginId: string): Promise<void> {
 }
 
 type Frame = { type: 'start'; status: number; headers: Record<string, string> }
-  | { type: 'data'; bytes: string } | { type: 'end' }
+  | { type: 'data'; bytes: string } | { type: 'end' } | { type: 'failed'; error: string }
 
 function encode(bytes: Uint8Array) {
   let binary = ''
@@ -211,9 +211,9 @@ export function remoteTransport(id: string) {
       const abort = () => {
         if (done) return
         finish(new DOMException('Aborted', 'AbortError'))
-        void invoke('cancel_remote', { id, request }).catch(() => {})
+        // Not before the native side knows the request, or it misses the cancel.
+        void started.then(() => invoke('cancel_remote', { id, request })).catch(() => {})
       }
-      req.signal.addEventListener('abort', abort, { once: true })
       channel.onmessage = frame => {
         if (done) return
         if (frame.type === 'start') {
@@ -222,12 +222,14 @@ export function remoteTransport(id: string) {
           resolve(new Response(stream, { status: frame.status, headers: frame.headers }))
         } else if (frame.type === 'data') {
           controller?.enqueue(Uint8Array.from(atob(frame.bytes), c => c.charCodeAt(0)))
-        } else finish()
+        } else finish(frame.type === 'failed' ? new Error(frame.error) : undefined)
       }
-      void invoke('remote_request', {
+      const started = invoke('remote_request', {
         input: { id, request, method: req.method, path: req.url.slice(base.length), headers: Object.fromEntries(req.headers), body },
         channel,
-      }).catch(finish)
+      })
+      started.catch(finish)
+      req.signal.addEventListener('abort', abort, { once: true })
     })
   }
   return createHttpRuntimeTransport(base, { fetch: nativeFetch })

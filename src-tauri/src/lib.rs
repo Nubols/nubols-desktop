@@ -308,6 +308,13 @@ pub fn run() {
         }))
         .manage(terminal::Terminals::default())
         .manage(remote::Connections::default())
+        // A reloaded window knows nothing of its earlier requests: end them.
+        .on_page_load(|webview, payload| {
+            let started = payload.event() == tauri::webview::PageLoadEvent::Started;
+            if started && webview.label() == "main" {
+                webview.state::<remote::Connections>().close();
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
