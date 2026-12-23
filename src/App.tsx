@@ -26,11 +26,21 @@ const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ d
 const DesktopTerminal = lazy(() => import('./components/workspace/DesktopTerminal').then(module => ({ default: module.DesktopTerminal })))
 const runtimeBaseUrl = import.meta.env.VITE_NUBOLS_API_BASE?.replace(/\/$/, '') || '/api'
 
-/** The runtime a window waits for: resolved once it answers /health. */
+/** The runtime a window waits for: resolved once it can be asked. */
 function startupGate() {
   let resolve!: (transport: RuntimeTransport) => void
   const promise = new Promise<RuntimeTransport>(done => { resolve = done })
   return { resolve, transport: createDeferredRuntimeTransport(promise) }
+}
+
+/** One gate per runtime and start, kept while the app runs: going back to a runtime waits for nothing and finds what it remembered. */
+function startupGates() {
+  const gates = new Map<string, ReturnType<typeof startupGate>>()
+  return (key: string) => {
+    const gate = gates.get(key) ?? startupGate()
+    gates.set(key, gate)
+    return gate
+  }
 }
 
 interface AppProps {
@@ -85,13 +95,15 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const transport = useMemo(() => remote ? remoteTransport(remote.id) : localTransport, [remote, localTransport])
   // The workspace mounts at once on a transport that waits for the runtime,
   // so it shows its own loading skeletons while Nubols starts, then fills in.
-  // Each runtime, and each retry after a failed start, gets a new gate.
+  // Each runtime, and each retry after a failed start, gets its own gate.
   const [startAttempt, setStartAttempt] = useState(0)
   const startupKey = `${remote?.id ?? 'local'}:${startAttempt}`
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const startup = useMemo(() => startupGate(), [startupKey])
+  const [gateFor] = useState(startupGates)
+  const startup = useMemo(() => gateFor(startupKey), [gateFor, startupKey])
   useEffect(() => { setHostTransport(startup.transport) }, [startup])
-  useEffect(() => { if (runtimeState === 'ready' && !runtimeError) startup.resolve(transport) }, [runtimeState, runtimeError, transport, startup])
+  // Connecting already checked another runtime, so it is asked at once; the
+  // check below still finds one that has gone away since.
+  useEffect(() => { if (remote || (runtimeState === 'ready' && !runtimeError)) startup.resolve(transport) }, [remote, runtimeState, runtimeError, transport, startup])
   const usageDataSource = useMemo(() => localUsageDataSource(startup.transport, remote?.id), [startup, remote])
 
   useEffect(() => {

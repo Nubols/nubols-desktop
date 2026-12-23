@@ -1,4 +1,4 @@
-import { defineConfig, type UserConfig } from 'vite'
+import { defineConfig, type Plugin, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { existsSync, readFileSync } from 'node:fs'
@@ -179,6 +179,23 @@ function uiSourceAliases(command: string) {
   }))
 }
 
+// The host's stylesheet scans the pinned UI archive for its class names. With
+// the UI from source it must scan that instead: a class only the source has
+// would otherwise lose to the host's own copy of a class it overrides.
+function uiSourceStyles(command: string): Plugin[] {
+  const root = uiSourceRoot(command)
+  if (!root) return []
+  const host = path.join(configDir, 'src/index.css').replaceAll('\\', '/').toLowerCase()
+  return [{
+    name: 'nubols-ui-source-styles',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.split('?')[0].toLowerCase() !== host) return
+      return code.replace(/@source "[^"]*runtime-ui\/dist";/, `@source ${JSON.stringify(path.join(root, 'src').replaceAll('\\', '/'))};`)
+    },
+  }]
+}
+
 export default defineConfig(async ({ mode, command, isPreview }) => {
   const inspector = []
   if (command === 'serve' && !isPreview && process.env.NUBOLS_INSPECT_RAW_UI === '1') {
@@ -202,6 +219,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     ...inspector,
     ...(mode === 'desktop' ? [] : [runtimeLauncher()]),
     react(),
+    ...uiSourceStyles(command),
     tailwindcss(),
   ],
   server: {
