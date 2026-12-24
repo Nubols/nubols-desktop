@@ -19,6 +19,7 @@ mod wsl_environment;
 mod wsl_paths;
 mod wsl_runtime;
 mod updater;
+mod window_theme;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -299,6 +300,11 @@ fn join_command(_: &tauri::AppHandle, _: &Path) -> Result<Command, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // `window_theme::open_windows` opens them, in the theme's colour.
+    for window in &mut context.config_mut().app.windows {
+        window.create = false;
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
@@ -323,6 +329,7 @@ pub fn run() {
                 config: Mutex::new(Err("Runtime has not started yet".into())),
                 owned: Mutex::new(None),
             });
+            window_theme::open_windows(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -341,6 +348,7 @@ pub fn run() {
             clipboard::read_clipboard_image,
             files::reveal_file,
             files::save_file,
+            window_theme::remember_window_theme,
             wsl_setup::install_wsl,
             wsl_environment::wsl_environment_status,
             wsl_environment::wsl_environment_save,
@@ -354,7 +362,7 @@ pub fn run() {
             terminal::terminal_resize,
             terminal::terminal_close
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Nubols Desktop");
 
     app.run(|handle, event| {
