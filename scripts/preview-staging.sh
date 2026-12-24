@@ -44,6 +44,34 @@ if [[ -z "$target" ]]; then
   fi
 fi
 
+# The app joins the shared local runtime when one is already running, even one
+# from an older build, and would then show the old runtime's behavior.
+old_runtimes() {
+  local pid
+  for pid in $(pgrep -u "$(id -u)" -f -- '--internal-shared-runtime' || true); do
+    [[ -e "/proc/$pid/exe" ]] && ! cmp -s "/proc/$pid/exe" "$agent/nubols" && printf '%s\n' "$pid"
+  done
+  return 0
+}
+if [[ -d /proc/self && -x "$agent/nubols" && "$build_bundle" == 0 ]]; then
+  stale="$(old_runtimes)"
+  if [[ -n "$stale" ]]; then
+    printf 'A Nubols runtime from another build is running, so the preview would use it instead of staging.\n'
+    answer=""
+    if [[ -t 0 ]]; then
+      read -r -p 'Stop it now? Replies in progress and its terminals end. [y/N] ' answer
+    fi
+    if [[ "$answer" == [yY]* ]]; then
+      # shellcheck disable=SC2086
+      kill $stale
+      for _ in {1..50}; do [[ -z "$(old_runtimes)" ]] && break; sleep 0.1; done
+      [[ -z "$(old_runtimes)" ]] || { printf 'It is still running; try again in a moment.\n' >&2; exit 1; }
+    else
+      printf 'Continuing with the old runtime.\n'
+    fi
+  fi
+fi
+
 # On Windows/WSL, open the real Windows native WebView2 app instead of a WSLg GTK window.
 if [[ "$target" == "windows" ]]; then
   if ! command -v powershell.exe >/dev/null 2>&1; then
