@@ -220,7 +220,10 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
           <WslEnvironmentSettings onApplied={environmentApplied} onClose={needsEnvironment ? undefined : () => setEnvironmentOpen(false)} />
         </div>
       </div> : availability !== 'unavailable' ? (
-        <Suspense fallback={<div className="relative z-[2] h-[var(--runtime-viewport-height,100dvh)] w-full bg-transparent" />}>
+        <Suspense fallback={<div className="relative z-[2] h-[var(--runtime-viewport-height,100dvh)] w-full bg-transparent">
+          {/* The workspace brings its own drag regions once it has loaded. */}
+          {desktop && <div data-tauri-drag-region className="h-9" />}
+        </div>}>
           <WorkspaceApp
             key={startupKey}
             environment={remote ? 'remote' : 'local'}
