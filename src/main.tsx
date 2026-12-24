@@ -9,6 +9,7 @@ import { AppErrorBoundary } from '@nebula/runtime-ui'
 import { DesktopErrorBoundary } from './components/layout/DesktopErrorBoundary'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { desktopWindowChrome } from './windowChrome'
+import { followWindowTheme } from './windowTheme'
 
 const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
 
@@ -17,6 +18,9 @@ async function start() {
     configureHost(null)
   }
   initializeTheme()
+  // The stylesheet is in: the colour set by startup-theme.js has done its work.
+  document.documentElement.style.removeProperty('background-color')
+  if (desktop) followWindowTheme()
   initializeBorders()
   const search = new URLSearchParams(window.location.search)
   const gallery = window.location.pathname === '/dev/components'

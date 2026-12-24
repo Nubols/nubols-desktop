@@ -85,6 +85,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const needsEnvironment = windowsWsl && Boolean(runtimeError?.startsWith(WSL_SELECTION_REQUIRED))
   const availability = runtimeError ? 'unavailable' : runtimeState
   const choosingEnvironment = windowsWsl && (needsEnvironment || (environmentOpen && availability === 'unavailable'))
+  // The tools panel belongs to the workspace, which is not there without a runtime.
+  const shownTools = availability === 'unavailable' || choosingEnvironment ? null : workspaceTools
   const localTransport = useMemo(
     () => desktopTransport ?? suppliedTransport ?? createLocalRuntimeTransport({ origin: runtimeBaseUrl }),
     [desktopTransport, suppliedTransport],
@@ -196,8 +198,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   }
 
   return (
-    <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: workspaceTools ? 1 : 0 }) : undefined}>
-      {desktop && <DesktopTitleBar chrome={chrome} workspaceTools={workspaceTools} dragRegion={choosingEnvironment || availability === 'unavailable'} />}
+    <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: shownTools ? 1 : 0 }) : undefined}>
+      {desktop && <DesktopTitleBar chrome={chrome} workspaceTools={shownTools} dragRegion={choosingEnvironment || availability === 'unavailable'} />}
       {desktop && <UpdateNotice />}
       {updatesOpen && <UpdatesDialog onClose={() => setUpdatesOpen(false)} />}
       {backgroundVisible && <NebulaBackground fade={0} variant="classic" palette="graphite" resolutionScale={0.5} />}
