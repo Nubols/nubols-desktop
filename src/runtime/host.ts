@@ -2,8 +2,33 @@ import { invoke } from '@tauri-apps/api/core'
 import { configureRuntimeHostServices } from '@nebula/runtime-ui'
 import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readClipboardImage } from './clipboard'
 import { DesktopAntigravitySetup, DesktopClaudeSetup } from '../components/workspace/DesktopClaudeSetup'
+
+// The packaged UI of 0.3.3 does not know these yet; the next one does.
+interface FileServices {
+  readClipboardText: () => Promise<string>
+  revealFile?: (path: string) => Promise<void>
+  fileManagerName: string
+  saveFile: (name: string, content: Blob) => Promise<void>
+  replaceContextMenu: boolean
+}
+
+function fileServices(remote: string | null): FileServices {
+  const agent = navigator.userAgent
+  return {
+    // Empty rather than an error when something else, like an image, was copied.
+    readClipboardText: () => readText().catch(() => ''),
+    revealFile: remote ? undefined : path => invoke('reveal_file', { path }),
+    fileManagerName: agent.includes('Windows') ? 'File Explorer' : agent.includes('Mac') ? 'Finder' : 'file manager',
+    saveFile: async (name, content) => {
+      const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(name)))
+      await invoke('save_file', new Uint8Array(await content.arrayBuffer()), { headers: { name: encoded } })
+    },
+    replaceContextMenu: true,
+  }
+}
 
 let activeHostTransport: RuntimeTransport | null = null
 
@@ -16,7 +41,9 @@ export function getHostTransport(): RuntimeTransport | null {
 }
 
 export function configureHost(remote: string | null) {
+  const files = fileServices(remote)
   configureRuntimeHostServices({
+    ...files,
     interceptExternalLinks: true,
     claudeSetup: DesktopClaudeSetup,
     antigravitySetup: DesktopAntigravitySetup,
