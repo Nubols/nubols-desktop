@@ -4,10 +4,12 @@ import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readClipboardImage } from './clipboard'
+import { savedZoom, setZoom } from '../zoom'
 import { DesktopAntigravitySetup, DesktopClaudeSetup } from '../components/workspace/DesktopClaudeSetup'
 
 // The packaged UI of 0.3.3 does not know these yet; the next one does.
-interface FileServices {
+interface NewServices {
+  zoom: { get: () => number; set: (factor: number) => Promise<void> }
   readClipboardText: () => Promise<string>
   revealFile?: (path: string) => Promise<void>
   fileManagerName: string
@@ -15,9 +17,10 @@ interface FileServices {
   replaceContextMenu: boolean
 }
 
-function fileServices(remote: string | null): FileServices {
+function newServices(remote: string | null): NewServices {
   const agent = navigator.userAgent
   return {
+    zoom: { get: savedZoom, set: setZoom },
     // Empty rather than an error when something else, like an image, was copied.
     readClipboardText: () => readText().catch(() => ''),
     revealFile: remote ? undefined : path => invoke('reveal_file', { path }),
@@ -41,9 +44,9 @@ export function getHostTransport(): RuntimeTransport | null {
 }
 
 export function configureHost(remote: string | null) {
-  const files = fileServices(remote)
+  const added = newServices(remote)
   configureRuntimeHostServices({
-    ...files,
+    ...added,
     interceptExternalLinks: true,
     claudeSetup: DesktopClaudeSetup,
     antigravitySetup: DesktopAntigravitySetup,
