@@ -26,6 +26,23 @@ pub fn translate(raw: &str, distro: &str) -> Result<String, String> {
     }
     Err(format!("cannot expose Windows path to WSL: {raw}"))
 }
+/// The reverse: a Linux path of `distro` as Windows programs open it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn to_windows(path: &str, distro: &str) -> Result<String, String> {
+    let rest = path.strip_prefix('/').ok_or_else(|| format!("not a full Linux path: {path}"))?;
+    // Linux allows these in names. Windows shows such files under other names.
+    if rest.contains(|c: char| c.is_control() || r#"\:*?"<>|"#.contains(c)) {
+        return Err(format!("Windows cannot open {path}: its name has characters Windows does not allow."));
+    }
+    let backslashes = |path: &str| path.replace('/', "\\");
+    if let Some(mounted) = rest.strip_prefix("mnt/") {
+        let (drive, below) = mounted.split_once('/').unwrap_or((mounted, ""));
+        if drive.len() == 1 && drive.as_bytes()[0].is_ascii_alphabetic() {
+            return Ok(format!("{}:\\{}", drive.to_ascii_uppercase(), backslashes(below)));
+        }
+    }
+    Ok(format!(r"\\wsl.localhost\{distro}\{}", backslashes(rest)))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,6 +57,15 @@ mod tests {
         assert_eq!(translate(r"\\?\C:\Users\Jorge\My Project", "Ubuntu").unwrap(), "/mnt/c/Users/Jorge/My Project");
         assert_eq!(translate(r"\\wsl.localhost\Ubuntu\", "Ubuntu").unwrap(), "/");
         assert!(translate(r"\\server\share\project", "Ubuntu").is_err());
+    }
+    #[test] fn linux_paths_open_in_windows_and_come_back() {
+        for (linux, windows) in [("/home/jorge/my project/a.png", r"\\wsl.localhost\Ubuntu\home\jorge\my project\a.png"),
+                                 ("/mnt/c/Users/Jorge/a.txt", r"C:\Users\Jorge\a.txt"), ("/mnt/data/x", r"\\wsl.localhost\Ubuntu\mnt\data\x")] {
+            assert_eq!(to_windows(linux, "Ubuntu").unwrap(), windows);
+            assert_eq!(translate(windows, "Ubuntu").unwrap(), linux);
+        }
+        assert!(to_windows("relative", "Ubuntu").is_err());
+        assert!(to_windows("/home/a\" & calc", "Ubuntu").is_err() && to_windows("/home/a:b", "Ubuntu").is_err());
     }
     #[test] fn rejects_other_distros_instead_of_using_the_wrong_linux_files() {
         let error = translate(r"\\wsl.localhost\Ubuntu\home\jorge", "Nubols").unwrap_err();

@@ -13,6 +13,7 @@ mod remote_ssh;
 mod terminal;
 mod claude_setup;
 mod clipboard;
+mod files;
 mod wsl_setup;
 mod wsl_environment;
 mod wsl_paths;
@@ -338,6 +339,8 @@ pub fn run() {
             pick_project_directory,
             pick_attachment_files,
             clipboard::read_clipboard_image,
+            files::reveal_file,
+            files::save_file,
             wsl_setup::install_wsl,
             wsl_environment::wsl_environment_status,
             wsl_environment::wsl_environment_save,
