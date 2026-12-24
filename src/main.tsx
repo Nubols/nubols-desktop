@@ -6,9 +6,14 @@ import '@nebula/runtime-ui/styles.css'
 import './index.css'
 import { initializeBorders, initializeTheme } from '@nebula/runtime-ui'
 import { AppErrorBoundary } from '@nebula/runtime-ui'
+import { DesktopErrorBoundary } from './components/layout/DesktopErrorBoundary'
+import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
+import { desktopWindowChrome } from './windowChrome'
+
+const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
 
 async function start() {
-  if (isTauri() || '__TAURI_INTERNALS__' in globalThis) {
+  if (desktop) {
     configureHost(null)
   }
   initializeTheme()
@@ -34,14 +39,15 @@ async function start() {
   }
   const { default: App } = await import('./App.tsx')
 
+  const Boundary = desktop ? DesktopErrorBoundary : AppErrorBoundary
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <AppErrorBoundary>
+      <Boundary>
       <App
         transport={preview?.transport}
         workspaceProps={preview?.workspaceProps}
       />
-      </AppErrorBoundary>
+      </Boundary>
     </StrictMode>,
   )
 }
@@ -64,4 +70,9 @@ void start().catch(error => {
   retry.onclick = () => window.location.reload()
   panel.append(title, detail, retry)
   root.replaceChildren(panel)
+  if (desktop) {
+    const bar = document.createElement('div')
+    root.append(bar)
+    createRoot(bar).render(<DesktopTitleBar plain chrome={desktopWindowChrome()} />)
+  }
 })
