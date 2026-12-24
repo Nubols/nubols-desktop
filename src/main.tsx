@@ -10,12 +10,14 @@ import { DesktopErrorBoundary } from './components/layout/DesktopErrorBoundary'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { desktopWindowChrome } from './windowChrome'
 import { followWindowTheme } from './windowTheme'
+import { restoreZoom } from './zoom'
 
 const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
 
 async function start() {
   if (desktop) {
     configureHost(null)
+    await restoreZoom()
   }
   initializeTheme()
   // The stylesheet is in: the colour set by startup-theme.js has done its work.
