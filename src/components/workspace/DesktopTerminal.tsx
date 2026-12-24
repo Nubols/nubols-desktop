@@ -247,7 +247,7 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
 
 /**
  * A terminal and its notices. The panel stays empty until the shell prints its
- * prompt, which then fades in; only a slow start says that it is starting.
+ * prompt, which then fades in; only a slow one says that it is waiting.
  */
 function TerminalFrame({ host, label, ready, status, onRestart }: {
   host: RefObject<HTMLDivElement | null>
@@ -257,7 +257,7 @@ function TerminalFrame({ host, label, ready, status, onRestart }: {
   onRestart?: () => void
 }) {
   return <div className="relative flex h-full min-h-0 w-full flex-col">
-    {!ready && !status && <p role="status" className="terminal-slow-start pointer-events-none absolute left-3 top-2 text-xs text-[var(--color-text-muted)]">Starting…</p>}
+    {!ready && !status && <p role="status" className="terminal-slow-start pointer-events-none absolute left-3 top-2 text-xs text-[var(--color-text-muted)]">Waiting for output…</p>}
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden p-2">
       <div ref={host} aria-label={label} className={`h-full w-full min-h-0 min-w-0 overflow-hidden transition-opacity duration-200 motion-reduce:transition-none ${ready ? 'opacity-100' : 'opacity-0'}`} />
     </div>
