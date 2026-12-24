@@ -343,6 +343,7 @@ pub fn run() {
             wsl_environment::wsl_environment_save,
             updater::desktop_update_check,
             updater::desktop_update_install,
+            terminal::terminal_workspace,
             terminal::terminal_start,
             terminal::provider_setup_start,
             terminal::terminal_ack,

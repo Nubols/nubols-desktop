@@ -27,3 +27,7 @@ html[data-theme='light'] .desktop-window-button-close:hover {
   background: var(--color-status-danger);
   color: #fff;
 }
+
+/* A shell usually prints its prompt within a second; only a slower start says so. */
+.terminal-slow-start { animation: terminal-slow-start 200ms ease-out 1.5s both; }
+@keyframes terminal-slow-start { from { opacity: 0; } }

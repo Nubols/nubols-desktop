@@ -158,6 +158,16 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
     Ok(id)
 }
 
+/// The folder this computer's shells open in, as the runtime names it.
+#[tauri::command]
+pub async fn terminal_workspace(state: tauri::State<'_, super::RuntimeState>) -> Result<String, String> {
+    let workspace = state.config.lock().map_err(|e| e.to_string())?.clone()?.workspace;
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || super::wsl_path(std::path::Path::new(&workspace))).await.map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    Ok(workspace)
+}
+
 #[tauri::command]
 pub async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, super::RuntimeState>, cols: u16, rows: u16, output: Channel<Output>) -> Result<String, String> {
     let workspace = state.config.lock().map_err(|e| e.to_string())?.clone()?.workspace;

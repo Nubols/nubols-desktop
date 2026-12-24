@@ -261,7 +261,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
               // On another runtime its shells run there, through the Runtime API.
               id: 'terminal', label: 'Terminal', icon: <TerminalIcon size={13} />,
               rightPanel: true, onSelect: () => {},
-              content: ({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) => <Suspense fallback={<div className="p-3 text-xs">Starting terminal…</div>}><DesktopTerminal active={active} agentTerminal={agentTerminal} remote={Boolean(remote)} /></Suspense>,
+              content: ({ active, agentTerminal }: { active: boolean; agentTerminal?: AgentTerminalRequest | null }) => <Suspense fallback={null}><DesktopTerminal active={active} agentTerminal={agentTerminal} remote={Boolean(remote)} /></Suspense>,
             }] : undefined}
             onBackgroundVisibilityChange={setBackgroundVisible}
             onWorkspaceToolsChange={desktop ? setWorkspaceTools : undefined}
