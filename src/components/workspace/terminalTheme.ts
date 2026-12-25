@@ -2,9 +2,11 @@ import type { ITheme } from '@xterm/xterm'
 
 /** Opaque xterm canvases need an explicit palette for each application theme. */
 export function terminalTheme(theme: 'light' | 'dark'): ITheme {
-  if (theme === 'dark') return { background: '#111111', foreground: '#eeeeee', cursor: '#eeeeee', selectionBackground: '#ffffff40' }
+  const page = getComputedStyle(document.documentElement)
+  const surface = page.getPropertyValue('--color-surface-sidebar').trim()
+  if (theme === 'dark') return { background: surface || '#111111', foreground: '#eeeeee', cursor: '#eeeeee', selectionBackground: '#ffffff40' }
   return {
-    background: '#ececec', foreground: '#252525', cursor: '#252525', cursorAccent: '#ececec',
+    background: surface || '#ececec', foreground: '#252525', cursor: '#252525', cursorAccent: surface || '#ececec',
     selectionBackground: '#00000025',
     black: '#252525', red: '#b91c1c', green: '#15803d', yellow: '#854d0e',
     blue: '#1d4ed8', magenta: '#a21caf', cyan: '#0e7490', white: '#5e6368',

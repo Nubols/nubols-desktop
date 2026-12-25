@@ -134,7 +134,7 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
     const themeObserver = new MutationObserver(() => {
       terminal.options.theme = terminalTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
     })
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] })
     let fitTimer: ReturnType<typeof setTimeout> | null = null
     let fitFrame: number | null = null
     const resize = () => {
@@ -342,7 +342,7 @@ function TerminalSession({ active, open, label, onOutput, onExit, onRestart }: {
     const themeObserver = new MutationObserver(() => {
       terminal.options.theme = terminalTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
     })
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] })
     let connection: AgentTerminalConnection | null = null
     let close: (() => Promise<void>) | undefined
     const resize = () => {
