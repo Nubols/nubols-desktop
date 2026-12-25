@@ -69,7 +69,7 @@ export function DesktopTerminal({ active, agentTerminal, remote = false }: { act
       <Tabs value={activeId} onValueChange={setActiveId} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <TabsList aria-label="Terminals" variant="panel" size="default" className="terminal-tabs relative flex !h-11 w-full min-w-0 !max-w-none shrink-0 items-stretch overflow-x-auto overscroll-x-contain !rounded-none !bg-[var(--color-surface-sidebar)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-0 after:h-px after:bg-[var(--color-border-subtle)]">
           <AnimatePresence initial={false}>
-            {tabs.map(tab => <motion.div key={tab.id} className="flex h-full shrink-0 overflow-hidden border-t border-[var(--color-border-subtle)]"
+            {tabs.map(tab => <motion.div key={tab.id} className="flex h-full shrink-0 overflow-hidden"
               initial={{ width: 0, opacity: 0 }} animate={{ width: 'auto', opacity: 1 }} exit={{ width: 0, opacity: 0, pointerEvents: 'none' }}
               transition={{ duration: reducedMotion ? 0 : 0.26, ease: [0.22, 1, 0.36, 1] }}>
               <WorkspaceTab value={tab.id} label={tab.label} showTooltip={Boolean(tab.agent)} fullPath={tab.agent?.label} selected={activeId === tab.id} className={activeId === tab.id ? 'relative z-10' : undefined} onClose={tabs.length > 1 ? () => closeTerminal(tab.id) : undefined} />
