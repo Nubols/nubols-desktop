@@ -28,7 +28,7 @@ local project picker are unavailable while using a remote runtime.
 
 ## Install
 
-Download v0.2.0 from [GitHub Releases](https://github.com/Nubols/nubols-desktop/releases/latest).
+Download the latest version from [GitHub Releases](https://github.com/Nubols/nubols-desktop/releases/latest).
 
 - **Windows x64:** run the installer. Nubols runs its Agent in WSL 2.
 - **Linux x86_64:** use the AppImage or Debian package.
