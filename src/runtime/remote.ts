@@ -249,3 +249,13 @@ export function remoteTransport(id: string) {
   }
   return createHttpRuntimeTransport(base, { fetch: nativeFetch })
 }
+
+/**
+ * The sidebar's id for a runtime. A connection's own id is new on every
+ * connect; this one stays the same across reconnects and restarts, so the
+ * sidebar's kept state (folded runtime, closed folders) finds it again.
+ * Connection names are unique and never "Local".
+ */
+export function runtimeKey(item: Remote) {
+  return `connection:${item.name}`
+}

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Machines } from './components/Machines'
 import { configureHost, setHostTransport } from './runtime/host'
-import { cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
+import { runtimeKey, cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
 import { beginCloudLogin, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
@@ -50,16 +50,6 @@ interface AppProps {
     RuntimeWorkspaceProps,
     'initialView' | 'initialChat' | 'initialAgentBuilder' | 'initialDeleteChat' | 'initialSettingsSection' | 'enableWelcome'
   >
-}
-
-/**
- * The sidebar's id for a runtime. A connection's own id is new on every
- * connect; this one stays the same across reconnects and restarts, so the
- * sidebar's kept state (folded runtime, closed folders) finds it again.
- * Connection names are unique and never "Local".
- */
-function runtimeKey(item: Remote) {
-  return `connection:${item.name}`
 }
 
 export default function App({ transport: suppliedTransport, workspaceProps, startupError }: AppProps) {

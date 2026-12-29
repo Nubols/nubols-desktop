@@ -6,6 +6,7 @@ import {
   connect,
   forgetConnection,
   rememberConnection,
+  runtimeKey,
   savedConnections,
   type Connection,
   type Remote,
@@ -126,9 +127,12 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
       else choose(entries.find(item => `saved:${item.name}` === id) ?? empty)
     }}
     machines={[
-      { id: 'local', label: 'Local', icon: <Laptop />, note: note(!current) },
-      { id: 'cloud', label: 'Nubols Cloud', icon: <Cloud />, note: note(current?.address === 'Nubols Cloud') },
-      ...entries.map(item => ({ id: `saved:${item.name}`, label: item.name, icon: <Server />, note: note(current?.name === item.name && current.address === item.address) })),
+      { id: 'local', label: 'Local', icon: <Laptop />, note: note(!current), runtime: 'local' },
+      { id: 'cloud', label: 'Nubols Cloud', icon: <Cloud />, note: note(current?.address === 'Nubols Cloud'), runtime: cloudLive ? runtimeKey(cloudLive) : null },
+      ...entries.map(item => {
+        const live = connected.find(other => other.name === item.name)
+        return { id: `saved:${item.name}`, label: item.name, icon: <Server />, note: note(current?.name === item.name && current.address === item.address), runtime: live ? runtimeKey(live) : null }
+      }),
     ]}
     notice={listError && <FormMessage tone="danger" role="alert" className="break-words px-2">{listError}</FormMessage>}>
         {mode === 'local' ? <>
