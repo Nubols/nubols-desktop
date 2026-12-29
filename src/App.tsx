@@ -19,8 +19,8 @@ import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
-import type { RuntimeWorkspaceProps, SettingsMachine } from '@nebula/runtime-ui'
-import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server, Laptop, Cloud } from 'lucide-react'
+import { MachineIcon, readMachineLook, saveMachineLook, saveOwnLook, useMachineLooks, useOwnMachine, type RuntimeWorkspaceProps, type SettingsMachine } from '@nebula/runtime-ui'
+import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
 
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
@@ -57,7 +57,8 @@ interface AppProps {
 const hostKey = (item: Remote) => JSON.stringify([item.address, item.workspace])
 
 /** As in Settings, Machines. */
-const remoteIcon = (item: Remote) => item.address === cloudName ? <Cloud /> : <Server />
+const lookOf = (item: Remote) => readMachineLook(machinePreferences(hostKey(item)))
+const remoteIcon = (item: Remote) => <MachineIcon look={lookOf(item)} fallback={item.address === cloudName ? 'cloud' : 'server'} />
 
 export default function App({ transport: suppliedTransport, workspaceProps, startupError }: AppProps) {
   const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
@@ -90,10 +91,17 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     () => desktopTransport ?? suppliedTransport ?? createLocalRuntimeTransport({ origin: runtimeBaseUrl }),
     [desktopTransport, suppliedTransport],
   )
-  const runtimes = useMemo(() => [
-    ...(desktopTransport || suppliedTransport ? [{ id: 'local', label: 'Local', icon: <Laptop />, transport: localTransport }] : []),
+  // This computer, by the name and icon it has; the app is always on it.
+  const own = useOwnMachine(desktopTransport)
+  const looks = useMachineLooks()
+  const here = useMemo(() => ({ label: own.name || 'Local', icon: <MachineIcon look={own} fallback="laptop" /> }), [own])
+  const runtimes = useMemo(() => {
+    void looks // the icons below are read again
+    return [
+    ...(desktopTransport || suppliedTransport ? [{ id: 'local', ...here, transport: localTransport }] : []),
     ...connected.map(item => ({ id: runtimeKey(item), label: item.name, icon: remoteIcon(item), transport: remoteTransport(item.id) })),
-  ], [connected, desktopTransport, suppliedTransport, localTransport])
+  ]
+  }, [connected, desktopTransport, suppliedTransport, localTransport, here, looks])
   const localServices = useMemo(() => machineProviderServices(null, localTransport), [localTransport])
   const remoteMachines = useMemo(() => new Map(connected.map(item => {
     const transport = remoteTransport(item.id), key = hostKey(item)
@@ -245,11 +253,12 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   // Settings shows any of them, whichever is in use.
   const machines: SettingsMachine[] = [{
-    id: 'local', label: 'Local', icon: <Laptop />, environment: 'local', transport: remote ? localTransport : startup.transport,
+    id: 'local', ...here, look: own, onLook: look => saveOwnLook(look, localTransport), environment: 'local', transport: remote ? localTransport : startup.transport,
     preferences: machinePreferences(null), providerHostServices: localServices,
     general: windows ? <WslEnvironmentSettings page={false} onApplied={environmentApplied} /> : undefined,
   }, ...connected.map((item): SettingsMachine => ({
     id: runtimeKey(item), label: item.name, icon: remoteIcon(item), environment: 'remote', ...remoteMachines.get(item.id)!,
+    look: lookOf(item), onLook: look => saveMachineLook(machinePreferences(hostKey(item)), look),
     remoteControls: <RemoteAccess item={item} onRemove={() => disconnect(item)} />,
   }))]
 
@@ -285,7 +294,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             environment={remote ? 'remote' : 'local'}
             additionalSettingsSections={desktop ? [{
               id: 'machines', label: 'Machines', accountMenuLabel: 'Machines', group: CONNECT_GROUP, icon: <Server size={15} />,
-              content: <Machines key={machinesOpening.times} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchInSettings} add={machinesOpening.add} onOpened={machinesOpened} />,
+              content: <Machines key={machinesOpening.times} here={here} iconOf={remoteIcon} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchInSettings} add={machinesOpening.add} onOpened={machinesOpened} />,
             }] : undefined}
             settingsRequest={settingsRequest}
             enableWelcome={desktop && !remote}
@@ -295,8 +304,9 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             initialFolder={selectedFolder}
             runtimeDirectory={desktop ? {
               id: remote ? runtimeKey(remote) : 'local',
-              label: remote?.name ?? 'Local',
-              icon: remote ? remoteIcon(remote) : <Laptop />,
+              label: remote?.name ?? here.label,
+              icon: remote ? remoteIcon(remote) : here.icon,
+              device: here,
               // Fixed order: switching runtime does not move them in the sidebar.
               order: runtimes.map(item => item.id),
               manage: () => setSettingsRequest({ section: 'machines' }),

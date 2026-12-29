@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, LogOut, RefreshCw, Server, Trash2, Unplug } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowRight, Check, Cloud, Copy, ExternalLink, LogOut, RefreshCw, Server, Trash2, Unplug } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Button, Field, FormMessage, Input, MachinesSettings } from '@nebula/runtime-ui'
 import {
@@ -17,7 +17,10 @@ import { beginCloudLogin, cancelPendingCloudLogin, useCloudLogin } from '../runt
 
 const empty = { name: '', address: '', workspace: '' }
 
-export function Machines({ current, connected, disconnect, onSwitch, add, onOpened }: {
+export function Machines({ here, iconOf, current, connected, disconnect, onSwitch, add, onOpened }: {
+  /** This computer, as the sidebar shows it. */
+  here: { label: string; icon: ReactNode }
+  iconOf: (item: Remote) => ReactNode
   connected: Remote[]
   disconnect: (item: Remote) => Promise<void>
   current: Remote | null; onSwitch: (value: Remote | null) => void
@@ -129,18 +132,18 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
       else choose(entries.find(item => `saved:${item.name}` === id) ?? empty)
     }}
     machines={[
-      { id: 'local', label: 'Local', icon: <Laptop />, note: note(!current), runtime: 'local' },
-      { id: 'cloud', label: 'Nubols Cloud', icon: <Cloud />, note: note(current?.address === 'Nubols Cloud'), runtime: cloudLive ? runtimeKey(cloudLive) : null },
+      { id: 'local', ...here, note: note(!current), runtime: 'local' },
+      { id: 'cloud', label: 'Nubols Cloud', icon: cloudLive ? iconOf(cloudLive) : <Cloud />, note: note(current?.address === 'Nubols Cloud'), runtime: cloudLive ? runtimeKey(cloudLive) : null },
       ...entries.map(item => {
         const live = connected.find(other => other.name === item.name)
-        return { id: `saved:${item.name}`, label: item.name, icon: <Server />, note: note(current?.name === item.name && current.address === item.address), runtime: live ? runtimeKey(live) : null }
+        return { id: `saved:${item.name}`, label: item.name, icon: live ? iconOf(live) : <Server />, note: note(current?.name === item.name && current.address === item.address), runtime: live ? runtimeKey(live) : null }
       }),
     ]}
     notice={listError && <FormMessage tone="danger" role="alert" className="break-words px-2">{listError}</FormMessage>}>
         {mode === 'local' ? <>
           <p>This computer, shared with the terminal: <code>nubols</code> shows the same sessions and machines. Sessions, files and provider sign-ins stay here.</p>
           {current && <div className="flex justify-end">
-            <Button size="small" variant="primary" onClick={() => onSwitch(null)}>Use Local<ArrowRight size={14} /></Button>
+            <Button size="small" variant="primary" onClick={() => onSwitch(null)}>Use {here.label}<ArrowRight size={14} /></Button>
           </div>}
         </> : mode === 'cloud' ? (cloudLive ? <>
           <CloudAccountDetails key={cloudLive.id} id={cloudLive.id} />
