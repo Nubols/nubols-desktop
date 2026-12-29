@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Connections } from './components/Connections'
 import { configureHost, setHostTransport } from './runtime/host'
-import { rememberOpen, remoteTransport, restoreRuntimes, type Remote } from './runtime/remote'
+import { cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
 import { onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
@@ -191,6 +191,11 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     return () => onCloudLoginConnected(null)
   }, [switchRuntime])
 
+  const cloudId = connected.find(item => item.address === cloudName)?.id
+  // The account keeps the address; this corrects it after a new sign-in or a renamed computer.
+  useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* the Phone page says why */ }) }, [desktop, cloudId])
+  const phoneAccount = useMemo(() => desktop ? { signedIn: Boolean(cloudId), share: shareComputer } : undefined, [desktop, cloudId])
+
   async function disconnect(item: Remote) {
     await invoke('disconnect_remote', { id: item.id })
     setConnected(items => items.filter(other => other.id !== item.id))
@@ -236,6 +241,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             }] : []] : undefined}
             settingsRequest={settingsRequest}
             enableWelcome={desktop && !remote}
+            phoneAccount={phoneAccount}
             initialChat={selectedChat}
             runtimeDirectory={desktop ? {
               id: remote ? runtimeKey(remote) : 'local',

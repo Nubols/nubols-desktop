@@ -390,6 +390,32 @@ pub async fn resume_cloud(
     }
 }
 
+/// Shows this computer in the user's Cloud account, by its address in their own
+/// Tailscale network, or takes it off (None). False without a Cloud sign-in.
+#[tauri::command]
+pub async fn share_computer(app: tauri::AppHandle, host: Option<String>) -> Result<bool, String> {
+    let Some(saved) = load_cloud(&app).await else {
+        return Ok(false);
+    };
+    let origin = cloud_origin()?;
+    if saved.origin != origin {
+        return Ok(false);
+    }
+    let response = build_http_client()?
+        .post(format!("{origin}/api/workspaces/device/computer"))
+        .bearer_auth(saved.token)
+        .json(&serde_json::json!({ "host": host }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|_| "Nubols Cloud did not answer.".to_string())?;
+    if response.status().is_success() {
+        Ok(true)
+    } else {
+        Err(format!("Nubols Cloud answered {}.", response.status().as_u16()))
+    }
+}
+
 fn clear_cloud_login(state: &Connections, login_id: &str) {
     if let Ok(mut inner) = state.0.lock() {
         if inner.cloud.as_ref().is_some_and(|item| item.id == login_id) {

@@ -339,6 +339,7 @@ pub fn run() {
             remote::poll_cloud_login,
             remote::cancel_cloud_login,
             remote::resume_cloud,
+            remote::share_computer,
             remote::disconnect_remote,
             remote::remote_request,
             remote::cancel_remote,
