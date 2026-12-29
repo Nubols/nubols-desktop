@@ -15,13 +15,12 @@ import { Button } from '@nebula/runtime-ui'
 import { UpdateNotice } from './components/UpdateNotice'
 import { UpdatesDialog } from './components/UpdatesPanel'
 import { isWslMissing } from './wslStatus'
-import { RuntimeUnavailable } from '@nebula/runtime-ui'
+import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
 import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
-import { localUsageDataSource } from './runtime/usageDataSource'
 
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
 const DesktopTerminal = lazy(() => import('./components/workspace/DesktopTerminal').then(module => ({ default: module.DesktopTerminal })))
@@ -108,7 +107,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   // Connecting already checked another runtime, so it is asked at once; the
   // check below still finds one that has gone away since.
   useEffect(() => { if (remote || (runtimeState === 'ready' && !runtimeError)) startup.resolve(transport) }, [remote, runtimeState, runtimeError, transport, startup])
-  const usageDataSource = useMemo(() => localUsageDataSource(startup.transport, remote?.id), [startup, remote])
+  const usageDataSource = useMemo(() => runtimeUsageDataSource(startup.transport, remote ? 'desktop:' + remote.id : 'desktop:local'), [startup, remote])
 
   useEffect(() => {
     if (!desktop || suppliedTransport || remote || desktopTransport) return
