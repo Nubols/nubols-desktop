@@ -437,6 +437,37 @@ pub async fn share_computer(app: tauri::AppHandle, host: Option<String>, name: S
     }
 }
 
+/// The Cloud account and workspace this app is logged into, as their owner knows them.
+#[derive(Serialize, Deserialize)]
+pub struct CloudAccount {
+    name: String,
+    email: String,
+    workspace: String,
+}
+
+/// None without a Cloud sign-in, or from a Cloud that does not tell yet.
+#[tauri::command]
+pub async fn cloud_account(app: tauri::AppHandle) -> Result<Option<CloudAccount>, String> {
+    let Some(saved) = load_cloud(&app).await else {
+        return Ok(None);
+    };
+    let origin = cloud_origin()?;
+    if saved.origin != origin {
+        return Ok(None);
+    }
+    let response = build_http_client()?
+        .get(format!("{origin}/api/workspaces/device/account"))
+        .bearer_auth(saved.token)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| "Nubols Cloud did not answer.".to_string())?;
+    if !response.status().is_success() {
+        return Ok(None);
+    }
+    Ok(response.json().await.ok())
+}
+
 fn clear_cloud_login(state: &Connections, login_id: &str) {
     if let Ok(mut inner) = state.0.lock() {
         if inner.cloud.as_ref().is_some_and(|item| item.id == login_id) {

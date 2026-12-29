@@ -3,11 +3,13 @@ import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, LogOut, RefreshCw
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Button, Field, FormMessage, Input, MachinesSettings } from '@nebula/runtime-ui'
 import {
+  cloudAccount,
   connect,
   forgetConnection,
   rememberConnection,
   runtimeKey,
   savedConnections,
+  type CloudAccount,
   type Connection,
   type Remote,
 } from '../runtime/remote'
@@ -141,7 +143,7 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
             <Button size="small" variant="primary" onClick={() => onSwitch(null)}>Use Local<ArrowRight size={14} /></Button>
           </div>}
         </> : mode === 'cloud' ? (cloudLive ? <>
-          <p>You are logged in{cloudLive.workspace ? ` · ${cloudLive.workspace}` : ''}.</p>
+          <CloudAccountDetails key={cloudLive.id} id={cloudLive.id} />
           {connectedActions(cloudLive)}
         </> : challenge ? <>
           <p>In your browser, log into Nubols Cloud and enter this code. Check the account and the workspace before you allow it.</p>
@@ -207,6 +209,34 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
       </div>
     </>
   }
+}
+
+// By sign-in: shown at once when the page opens again, while it is asked anew.
+const knownAccounts = new Map<string, CloudAccount>()
+
+/** Whose account, and which of its workspaces, Nubols Cloud is here. */
+function CloudAccountDetails({ id }: { id: string }) {
+  const [account, setAccount] = useState<CloudAccount | null | undefined>(() => knownAccounts.get(id))
+  useEffect(() => {
+    let current = true
+    void cloudAccount().then(next => {
+      if (next) knownAccounts.set(id, next)
+      if (current) setAccount(known => next ?? known ?? null)
+    })
+    return () => { current = false }
+  }, [id])
+  if (account === null) return <p>You are logged in.</p>
+  // As tall while it is asked, so that Log out stays put.
+  const blank = '\u00a0'
+  return <>
+    <div aria-busy={!account || undefined}>
+      <p className="truncate text-ui-md text-[var(--color-text-primary)]">{account?.name ?? blank}</p>
+      <p className="truncate">{account?.email ?? blank}</p>
+    </div>
+    <div className="flex items-center justify-between gap-4">
+      <span>Workspace</span><span className="min-w-0 truncate text-[var(--color-text-primary)]">{account?.workspace ?? blank}</span>
+    </div>
+  </>
 }
 
 /**

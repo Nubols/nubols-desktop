@@ -109,6 +109,13 @@ export async function resumeCloud(): Promise<Remote | null> {
   return result && { name: cloudName, address: cloudName, workspace: result.workspace, id: result.id }
 }
 
+export interface CloudAccount { name: string; email: string; workspace: string }
+
+/** Whose Cloud account this app is logged into, or null when Cloud does not say. */
+export async function cloudAccount(): Promise<CloudAccount | null> {
+  return await invoke<CloudAccount | null>('cloud_account').catch(() => null)
+}
+
 const openKey = 'nubols.desktop.connections.open.v1'
 
 /** Names of the saved SSH connections open at quit; the app reopens them. */

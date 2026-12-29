@@ -340,6 +340,7 @@ pub fn run() {
             remote::cancel_cloud_login,
             remote::resume_cloud,
             remote::share_computer,
+            remote::cloud_account,
             remote::disconnect_remote,
             remote::remote_request,
             remote::cancel_remote,
