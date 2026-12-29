@@ -355,6 +355,27 @@ async fn clear_cloud(app: &tauri::AppHandle) {
     }
 }
 
+/// Ends the sign-in at Cloud too, which takes this computer off the account.
+/// Without an answer this app still forgets it; the user can remove it there.
+async fn leave_cloud(app: &tauri::AppHandle) {
+    let (Some(saved), Ok(origin)) = (load_cloud(app).await, cloud_origin()) else {
+        return;
+    };
+    if saved.origin != origin {
+        return;
+    }
+    let Ok(client) = build_http_client() else {
+        return;
+    };
+    let _ = client
+        .post(format!("{origin}/api/workspaces/device/leave"))
+        .bearer_auth(saved.token)
+        .json(&serde_json::json!({}))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await;
+}
+
 fn note_cloud(state: &Connections, id: &str) {
     if let Ok(mut inner) = state.0.lock() {
         inner.cloud_id = Some(id.to_string());
@@ -543,6 +564,7 @@ pub async fn disconnect_remote(
         })
         .unwrap_or(false);
     if was_cloud {
+        leave_cloud(&app).await;
         clear_cloud(&app).await;
     }
     state.disconnect(&id)

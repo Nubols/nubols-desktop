@@ -2,29 +2,31 @@
 
 A desktop window for [Nubols Agent](https://github.com/Nubols/nubols-agent):
 conversations, files, terminals, agent settings and usage in one place.
-Your workspace and provider credentials stay on the selected runtime.
+Your workspace and provider credentials stay on the selected machine.
 
-## Runtime connections
+## Machines and remote controls
 
-Use the server icon in the title bar to select **This computer** or save
-a connection. The composer shows the active runtime. Click that label to
-manage connections. Sessions from connected runtimes appear together in
-the sidebar, grouped by runtime. Selecting a session switches to its owner.
-Use **Disconnect** beside a runtime to close just that connection.
+A **machine** is where Nubols runs: this computer (**Local**), your Nubols Cloud
+workspace, or a server. Manage them in **Settings → Machines**, or add one with
+the **+** below the sessions. The sidebar groups sessions by machine, and
+selecting a session switches to its machine.
 
-- For SSH, enter `user@server` and an optional remote folder. First verify
+- **Nubols Cloud:** choose **Log into Nubols Cloud** and enter the one-time code
+  in your browser. You stay logged in until you choose **Log out**, which also
+  takes this computer off your account.
+- **SSH:** enter `user@server` and an optional remote folder. First verify
   the host with OpenSSH and set up key-based login. Windows uses the selected
   WSL environment. The server needs a build of Nubols with SSH support.
-- For HTTPS, enter `https://host` and the runtime token. The HTTPS endpoint
-  must support streaming. Desktop asks for the token each time.
-- For **Nubols Cloud**, select Nubols Cloud in Runtime connections, open the
-  sign-in page in your browser, and enter the one-time code to approve your
-  workspace. The code expires in five minutes, access is temporary, and Desktop
-  does not save the Cloud token.
+- **HTTPS:** enter `https://host` and its access token. The endpoint must
+  support streaming. Desktop asks for the token each time.
 
-Desktop remembers connection names, addresses and SSH folders. Forgetting a
-connection keeps the server and its chats intact. The local terminal and
-local project picker are unavailable while using a remote runtime.
+Desktop remembers names, addresses and SSH folders. **Remove** keeps the server
+and its chats intact. The local project picker is unavailable while using
+another machine.
+
+A **remote control** is a device that may use this computer, such as your phone.
+Allow and remove them in **Settings → Remote controls**; see
+[Use Nubols from your phone](https://github.com/Nubols/nubols-agent/blob/main/docs/phone.md).
 
 ## Install
 

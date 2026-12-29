@@ -1,12 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Runtimes } from './components/Runtimes'
+import { Machines } from './components/Machines'
 import { configureHost, setHostTransport } from './runtime/host'
 import { cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
 import { beginCloudLogin, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
-import { NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
+import { CONNECT_GROUP, NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
 import { desktopWindowChrome } from './windowChrome'
 import { WslSetup } from './components/WslSetup'
 import { WslEnvironmentSettings } from './components/WslEnvironmentSettings'
@@ -194,13 +194,17 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   const cloudId = connected.find(item => item.address === cloudName)?.id
   // The account keeps the address; this corrects it after a new sign-in or a renamed computer.
-  useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* Remote access says why */ }) }, [desktop, cloudId])
+  useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* Remote controls says why */ }) }, [desktop, cloudId])
   const phoneAccount = useMemo(() => desktop ? { signedIn: Boolean(cloudId), share: shareComputer } : undefined, [desktop, cloudId])
+
+  // The sidebar's + opens Machines at Add machine, that once.
+  const [machinesOpening, setMachinesOpening] = useState({ times: 0, add: false })
+  const machinesOpened = useCallback(() => { setMachinesOpening(({ times }) => ({ times, add: false })) }, [setMachinesOpening])
 
   // Settings shows the code and waits; the browser opens where it is approved.
   function logIntoCloud() {
     void beginCloudLogin().then(challenge => {
-      setSettingsRequest({ section: 'runtimes' })
+      setSettingsRequest({ section: 'machines' })
       if (challenge) void openUrl(challenge.verificationUrl).catch(() => { /* the page shows the address */ })
     })
   }
@@ -242,8 +246,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             key={startupKey}
             environment={remote ? 'remote' : 'local'}
             additionalSettingsSections={desktop ? [{
-              id: 'runtimes', label: 'Runtimes', group: 'Desktop', icon: <Server size={14} />,
-              content: <Runtimes connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
+              id: 'machines', label: 'Machines', accountMenuLabel: 'Machines', group: CONNECT_GROUP, icon: <Server size={15} />,
+              content: <Machines key={machinesOpening.times} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} add={machinesOpening.add} onOpened={machinesOpened} />,
             }, ...windowsWsl ? [{
               id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
@@ -258,8 +262,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
               label: remote?.name ?? 'Local',
               // Fixed order: switching runtime does not move them in the sidebar.
               order: runtimes.map(item => item.id),
-              manage: () => setSettingsRequest({ section: 'runtimes' }),
-              add: () => setSettingsRequest({ section: 'runtimes' }),
+              manage: () => setSettingsRequest({ section: 'machines' }),
+              add: () => { setMachinesOpening(({ times }) => ({ times: times + 1, add: true })); setSettingsRequest({ section: 'machines' }) },
               select: id => {
                 if (id === 'local') return switchRuntime(null)
                 const owner = connected.find(item => runtimeKey(item) === id)
@@ -274,7 +278,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             } : undefined}
             {...workspaceProps}
             transport={startup.transport}
-            identityMenuItems={desktop ? [{ label: 'Runtimes', icon: <Server size={14} />, onSelect: () => setSettingsRequest({ section: 'runtimes' }) }, { label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'linux-environment' }) }] : [])] : undefined}
+            identityMenuItems={desktop ? [{ label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'linux-environment' }) }] : [])] : undefined}
             externalNavigation={desktop ? [{
               id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={13} />,
               background: dashboardOverShader ? 'shader' : 'plain', onSelect: () => {},
