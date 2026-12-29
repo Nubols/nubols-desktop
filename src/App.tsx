@@ -9,6 +9,7 @@ import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { CONNECT_GROUP, NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
 import { desktopWindowChrome } from './windowChrome'
 import { WslSetup } from './components/WslSetup'
+import { RemoteAccess } from './components/RemoteAccess'
 import { WslEnvironmentSettings } from './components/WslEnvironmentSettings'
 import { WSL_SELECTION_REQUIRED } from './wslEnvironment'
 import { Button } from '@nebula/runtime-ui'
@@ -19,7 +20,7 @@ import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
-import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server, Laptop, Cloud } from 'lucide-react'
+import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server, Smartphone, Laptop, Cloud } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
 
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
@@ -204,7 +205,13 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   async function disconnect(item: Remote) {
     await invoke('disconnect_remote', { id: item.id })
     setConnected(items => items.filter(other => other.id !== item.id))
-    if (item.id === remote?.id) switchRuntime(null)
+    if (item.id === remote?.id) switchInSettings(null)
+  }
+
+  // Chosen in Settings, which stays open on the machine that is now in use.
+  function switchInSettings(next: Remote | null) {
+    switchRuntime(next)
+    setSettingsRequest({ section: 'machines' })
   }
 
   return (
@@ -239,8 +246,11 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             environment={remote ? 'remote' : 'local'}
             additionalSettingsSections={desktop ? [{
               id: 'machines', label: 'Machines', accountMenuLabel: 'Machines', group: CONNECT_GROUP, icon: <Server size={15} />,
-              content: <Machines key={machinesOpening.times} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} add={machinesOpening.add} onOpened={machinesOpened} />,
-            }, ...windowsWsl ? [{
+              content: <Machines key={machinesOpening.times} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchInSettings} add={machinesOpening.add} onOpened={machinesOpened} />,
+            }, ...remote ? [{
+              id: 'remote-controls', label: 'Remote controls', group: CONNECT_GROUP, icon: <Smartphone size={15} />,
+              content: <RemoteAccess item={remote} onRemove={() => disconnect(remote)} />,
+            }] : [], ...windowsWsl ? [{
               id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
             }] : []] : undefined}

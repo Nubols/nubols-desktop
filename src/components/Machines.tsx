@@ -36,10 +36,10 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
     )
     return () => { current = false }
   }, [])
-  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => add ? 'form' : challenge || cloud.error ? 'cloud' : 'local')
+  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => add ? 'form' : challenge || cloud.error || current?.address === 'Nubols Cloud' ? 'cloud' : current ? 'form' : 'local')
   useEffect(() => { if (add) onOpened() }, [add, onOpened])
-  const [entry, setEntry] = useState<Connection>(empty)
-  const [editing, setEditing] = useState('')
+  const [entry, setEntry] = useState<Connection>(() => mode === 'form' && !add && current ? { name: current.name, address: current.address, workspace: current.workspace } : empty)
+  const [editing, setEditing] = useState(entry.name)
   const [token, setToken] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
