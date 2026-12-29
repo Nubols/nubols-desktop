@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, RefreshCw, Server, Trash2, Unplug } from 'lucide-react'
+import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, RefreshCw, Server, Smartphone, Trash2, Unplug } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Button, Field, FormMessage, Input } from '@nebula/runtime-ui'
 import {
@@ -135,6 +135,9 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
         <Button variant="ghost" aria-pressed={mode === 'local'} className={row(mode === 'local')} onClick={chooseLocal}>
           <Laptop size={15} /><span className="truncate">Local</span>{!current && currentTag}
         </Button>
+        {phone && <Button variant="ghost" aria-pressed={mode === 'phone'} className={row(mode === 'phone')} onClick={choosePhone}>
+          <Smartphone size={15} /><span className="truncate">Phone</span>
+        </Button>}
         <Button variant="ghost" aria-pressed={mode === 'cloud'} className={row(mode === 'cloud')} onClick={chooseCloud}>
           <Cloud size={15} /><span className="truncate">Nubols Cloud</span>{current?.address === 'Nubols Cloud' && currentTag}
         </Button>
@@ -144,9 +147,6 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
         <Button variant="ghost" aria-pressed={mode === 'form' && !editing} className={row(mode === 'form' && !editing)} onClick={() => choose(empty)}>
           <Plus size={15} />New connection
         </Button>
-        {phone && <Button variant="ghost" aria-pressed={mode === 'phone'} className={row(mode === 'phone')} onClick={choosePhone}>
-          <Plus size={15} />Phone
-        </Button>}
         {listError && <FormMessage tone="danger" role="alert" className="break-words px-2">{listError}</FormMessage>}
       </nav>
       <div className="min-w-0 space-y-4 border-l border-[var(--color-border-subtle)] pl-5">
