@@ -5,6 +5,8 @@ import {
   cloudAccount,
   connect,
   forgetConnection,
+  lastCloudAccount,
+  lastConnections,
   rememberConnection,
   runtimeKey,
   savedConnections,
@@ -33,7 +35,9 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
   const cloud = useCloudLogin()
   const challenge = cloud.challenge
   // The list the terminal shares; read again whenever Settings opens.
-  const [entries, setEntries] = useState<Connection[]>([])
+  const [saved, setEntries] = useState<Connection[]>(lastConnections)
+  // One connected a moment ago is listed even while the list is read.
+  const entries = [...saved, ...connected.filter(item => item.address !== 'Nubols Cloud' && !saved.some(other => other.name === item.name))]
   const [listError, setListError] = useState('')
   useEffect(() => {
     let current = true
@@ -209,16 +213,12 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
   }
 }
 
-// By sign-in: shown at once when the page opens again, while it is asked anew.
-const knownAccounts = new Map<string, CloudAccount>()
-
 /** Whose account, and which of its workspaces, Nubols Cloud is here. */
 function CloudAccountDetails({ id }: { id: string }) {
-  const [account, setAccount] = useState<CloudAccount | null | undefined>(() => knownAccounts.get(id))
+  const [account, setAccount] = useState<CloudAccount | null | undefined>(() => lastCloudAccount(id))
   useEffect(() => {
     let current = true
-    void cloudAccount().then(next => {
-      if (next) knownAccounts.set(id, next)
+    void cloudAccount(id).then(next => {
       if (current) setAccount(known => next ?? known ?? null)
     })
     return () => { current = false }

@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { createHttpRuntimeTransport } from '@nebula/runtime-ui/transport'
+import { createHttpRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 
 export interface Connection {
   name: string
@@ -29,6 +29,14 @@ const oldStorageKey = 'nubols.desktop.connections.v1'
  * list (`nubols connections` shows the same one). Throws when it is unreachable.
  */
 export async function savedConnections(): Promise<Connection[]> {
+  return listed = await readConnections()
+}
+
+let listed: Connection[] = []
+/** The list as last read, for a page to start from while it reads it again. */
+export const lastConnections = () => listed
+
+async function readConnections(): Promise<Connection[]> {
   const response = await localRequest('/connections')
   if (!response.ok) throw new Error(`The local runtime could not list connections (HTTP ${response.status}).`)
   const data: unknown = await response.json()
@@ -111,9 +119,15 @@ export async function resumeCloud(): Promise<Remote | null> {
 
 export interface CloudAccount { name: string; email: string; workspace: string }
 
-/** Whose Cloud account this app is logged into, or null when Cloud does not say. */
-export async function cloudAccount(): Promise<CloudAccount | null> {
-  return await invoke<CloudAccount | null>('cloud_account').catch(() => null)
+// By sign-in: shown at once when Machines opens, while it is asked anew.
+const knownAccounts = new Map<string, CloudAccount>()
+export const lastCloudAccount = (id: string) => knownAccounts.get(id)
+
+/** Whose Cloud account the sign-in `id` is, or null when Cloud does not say. */
+export async function cloudAccount(id: string): Promise<CloudAccount | null> {
+  const account = await invoke<CloudAccount | null>('cloud_account').catch(() => null)
+  if (account) knownAccounts.set(id, account)
+  return account
 }
 
 /** Whether Cloud has ended this sign-in, which the app then forgets. Not known without an answer. */
@@ -152,6 +166,24 @@ export function rememberOpen(remotes: Remote[], unreachable: string[] = []) {
   // Cloud keeps its own sign-in.
   const names = remotes.filter(item => item.address !== cloudName && !item.address.startsWith('https://')).map(item => item.name)
   try { localStorage.setItem(openKey, JSON.stringify([...new Set([...names, ...unreachable])])) } catch { /* not kept */ }
+}
+
+const shownKey = 'nubols.desktop.machines.shown.v1'
+
+/** The machines that come back by themselves at the next start, as they were listed. */
+export function rememberShown(remotes: Remote[]) {
+  const back = remotes.filter(item => !item.address.startsWith('https://')).map(({ name, address, workspace }) => ({ name, address, workspace }))
+  try { localStorage.setItem(shownKey, JSON.stringify(back)) } catch { /* listed once they are back */ }
+}
+
+/** Those of the last time, in the order they come back in. */
+export function shownMachines(): Connection[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(shownKey) ?? '[]')
+    const list = (Array.isArray(kept) ? kept : []).filter((item): item is Connection =>
+      Boolean(item) && ['name', 'address', 'workspace'].every(key => typeof (item as Record<string, unknown>)[key] === 'string'))
+    return [...list.filter(item => item.address === cloudName), ...list.filter(item => item.address !== cloudName)]
+  } catch { return [] }
 }
 
 let restoring: Promise<{ remotes: Remote[]; unreachable: string[] }> | null = null
@@ -214,7 +246,16 @@ let serial = 0
 
 // One channel per request keeps binary uploads, downloads and SSE on the
 // existing transport interface. A stale connection id can never select another server.
-export function remoteTransport(id: string) {
+const transports = new Map<string, RuntimeTransport>()
+
+/** The one transport of a connection: what the interface remembers of a machine goes with it. */
+export function remoteTransport(id: string): RuntimeTransport {
+  const transport = transports.get(id) ?? createRemoteTransport(id)
+  transports.set(id, transport)
+  return transport
+}
+
+function createRemoteTransport(id: string) {
   const base = 'https://runtime.invalid'
   const nativeFetch: typeof window.fetch = async (input, init) => {
     const req = new Request(input, init)
@@ -268,6 +309,6 @@ export function remoteTransport(id: string) {
  * sidebar's kept state (folded runtime, closed folders) finds it again.
  * Connection names are unique and never "Local".
  */
-export function runtimeKey(item: Remote) {
+export function runtimeKey(item: Pick<Remote, 'name'>) {
   return `connection:${item.name}`
 }

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Machines } from './components/Machines'
 import { configureHost, machinePreferences, machineProviderServices, setHostTransport } from './runtime/host'
-import { runtimeKey, cloudEnded, cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
+import { runtimeKey, cloudAccount, cloudEnded, cloudName, rememberOpen, rememberShown, remoteTransport, shownMachines, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
 import { beginCloudLoginInBrowser, cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
@@ -10,12 +10,14 @@ import { desktopWindowChrome } from './windowChrome'
 import { WslSetup } from './components/WslSetup'
 import { RemoteAccess } from './components/RemoteAccess'
 import { WslEnvironmentSettings } from './components/WslEnvironmentSettings'
+import { preloadWslEnvironment } from './runtime/wslEnvironmentStatus'
 import { WSL_SELECTION_REQUIRED } from './wslEnvironment'
 import { Button } from '@nebula/runtime-ui'
 import { UpdateNotice } from './components/UpdateNotice'
 import { UpdatesDialog } from './components/UpdatesPanel'
 import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
+import type { Connection } from './runtime/remote'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { MachineIcon, readMachineLook, saveMachineLook, saveOwnLook, useMachineLooks, useOwnMachine, type RuntimeWorkspaceProps, type SettingsMachine } from '@nebula/runtime-ui'
@@ -53,11 +55,11 @@ interface AppProps {
 }
 
 /** What this app keeps for it is stored under this. */
-const hostKey = (item: Remote) => JSON.stringify([item.address, item.workspace])
+const hostKey = (item: Connection) => JSON.stringify([item.address, item.workspace])
 
 /** As in Settings, Machines. */
-const lookOf = (item: Remote) => readMachineLook(machinePreferences(hostKey(item)))
-const remoteIcon = (item: Remote) => <MachineIcon look={lookOf(item)} fallback={item.address === cloudName ? 'cloud' : 'server'} />
+const lookOf = (item: Connection) => readMachineLook(machinePreferences(hostKey(item)))
+const remoteIcon = (item: Connection) => <MachineIcon look={lookOf(item)} fallback={item.address === cloudName ? 'cloud' : 'server'} />
 
 export default function App({ transport: suppliedTransport, workspaceProps, startupError }: AppProps) {
   const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
@@ -65,6 +67,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [connected, setConnected] = useState<Remote[]>([])
   // Until the runtimes open at the last quit are back, their list is not rewritten.
   const [restored, setRestored] = useState<{ unreachable: string[] } | null>(desktop ? null : { unreachable: [] })
+  // Those that come back by themselves are listed while they do.
+  const [returning] = useState(() => desktop ? shownMachines().map(item => ({ ...item, gate: startupGate() })) : [])
   const [selectedChat, setSelectedChat] = useState<string | null>(null)
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   const [settingsRequest, setSettingsRequest] = useState<{ section: string; machine?: string } | null>(null)
@@ -99,8 +103,10 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     return [
     ...(desktopTransport || suppliedTransport ? [{ id: 'local', ...here, transport: localTransport }] : []),
     ...connected.map(item => ({ id: runtimeKey(item), label: item.name, icon: remoteIcon(item), transport: remoteTransport(item.id) })),
+    ...(restored ? [] : returning.filter(item => !connected.some(other => other.name === item.name))
+      .map(item => ({ id: runtimeKey(item), label: item.name, icon: remoteIcon(item), transport: item.gate.transport, pending: true }))),
   ]
-  }, [connected, desktopTransport, suppliedTransport, localTransport, here, looks])
+  }, [connected, restored, returning, desktopTransport, suppliedTransport, localTransport, here, looks])
   const localServices = useMemo(() => machineProviderServices(null, localTransport), [localTransport])
   const remoteMachines = useMemo(() => new Map(connected.map(item => {
     const transport = remoteTransport(item.id), key = hostKey(item)
@@ -113,7 +119,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [startAttempt, setStartAttempt] = useState(0)
   const startupKey = `${remote?.id ?? 'local'}:${startAttempt}`
   const [gateFor] = useState(startupGates)
-  const startup = useMemo(() => gateFor(startupKey), [gateFor, startupKey])
+  const startup = useMemo(() => remote ? { transport: remoteTransport(remote.id), resolve: () => {} } : gateFor(startupKey), [gateFor, startupKey, remote])
   useEffect(() => { setHostTransport(startup.transport) }, [startup])
   // Connecting already checked another runtime, so it is asked at once; the
   // check below still finds one that has gone away since.
@@ -191,21 +197,31 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     if (!desktop) return
     let live = true
     void restoreRuntimes().then(({ remotes, unreachable }) => {
+      for (const item of remotes) returning.find(other => other.name === item.name)?.gate.resolve(remoteTransport(item.id))
       if (!live) return
       setConnected(items => [...items, ...remotes.filter(item => !items.some(other => other.name === item.name))])
       setRestored({ unreachable })
     })
     return () => { live = false }
-  }, [desktop])
-  useEffect(() => { if (restored) rememberOpen(connected, restored.unreachable) }, [connected, restored])
+  }, [desktop, returning])
+  useEffect(() => { if (desktop && restored) { rememberOpen(connected, restored.unreachable); rememberShown(connected) } }, [desktop, connected, restored])
 
-  // A Cloud sign-in approved while Settings is closed still switches to it.
+  // What Settings shows, for it to stay there when the workspace changes under it.
+  const settingsShown = useRef<{ section: string; machine?: string } | null>(null)
+  const settingsShownChanged = useCallback((at: typeof settingsShown.current) => { settingsShown.current = at }, [])
+  // An approved Cloud sign-in switches to it, whatever is open.
   useEffect(() => {
-    onCloudLoginConnected(remote => switchRuntime(remote))
+    onCloudLoginConnected(remote => {
+      const shown = settingsShown.current
+      switchRuntime(remote)
+      if (shown) setSettingsRequest(shown)
+    })
     return () => onCloudLoginConnected(null)
   }, [switchRuntime])
 
   const cloudId = connected.find(item => item.address === cloudName)?.id
+  // Settings, Machines names the account at once.
+  useEffect(() => { if (cloudId) void cloudAccount(cloudId) }, [cloudId])
   // The account keeps the address; this corrects it after a new sign-in or a renamed computer.
   useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* Remote controls says why */ }) }, [desktop, cloudId])
   // Removing this computer on the website ends its sign-in: noticed on coming back to the app.
@@ -252,6 +268,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const machines: SettingsMachine[] = [{
     id: 'local', ...here, look: own, onLook: look => saveOwnLook(look, localTransport), environment: 'local', transport: remote ? localTransport : startup.transport,
     preferences: machinePreferences(null), providerHostServices: localServices,
+    preload: windows ? preloadWslEnvironment : undefined,
     general: windows ? <WslEnvironmentSettings page={false} onApplied={environmentApplied} /> : undefined,
   }, ...connected.map((item): SettingsMachine => ({
     id: runtimeKey(item), label: item.name, icon: remoteIcon(item), environment: 'remote', ...remoteMachines.get(item.id)!,
@@ -294,6 +311,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
               content: <Machines key={machinesOpening.times} here={here} iconOf={remoteIcon} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchInSettings} add={machinesOpening.add} onOpened={machinesOpened} />,
             }] : undefined}
             settingsRequest={settingsRequest}
+            onSettingsShown={settingsShownChanged}
             enableWelcome={desktop && !remote}
             phoneAccount={phoneAccount}
             onCloudLogin={desktop && !cloudId ? logIntoCloud : undefined}
