@@ -9,6 +9,7 @@ import { Tabs, TabsList } from '@nebula/runtime-ui'
 import { WorkspaceTab } from '@nebula/runtime-ui'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@nebula/runtime-ui'
 import { connectAgentTerminal, openRuntimeShell, type AgentTerminalConnection, type AgentTerminalRequest } from '@nebula/runtime-ui'
+import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { createTerminalResizeQueue } from './terminalResizeQueue'
 import { terminalTheme } from './terminalTheme'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -294,7 +295,9 @@ function RuntimeShellSession({ active, local }: { active: boolean; local: boolea
  * A terminal the agent started, drawn like the user's shells. A background
  * command only shows its output; a REPL also takes what is typed.
  */
-export function AgentTerminalSession({ chat, name, label, ...props }: {
+export function AgentTerminalSession({ chat, name, label, transport, ...props }: {
+  /** Its machine, when that is not the one in use. */
+  transport?: RuntimeTransport
   active: boolean
   chat: string
   name: string
@@ -302,11 +305,11 @@ export function AgentTerminalSession({ chat, name, label, ...props }: {
   onOutput?: (chunk: Uint8Array) => void
   onExit?: (result: { code?: number | null; error?: string }) => void
 }) {
-  const open = useCallback(async () => ({ chat, name }), [chat, name])
+  const open = useCallback(async () => ({ chat, name, transport }), [chat, name, transport])
   return <TerminalSession {...props} open={open} label={label ?? `Agent terminal ${name}`} />
 }
 
-type OpenTerminal = (rows: number, cols: number) => Promise<{ chat: string; name: string; close?: () => Promise<void> }>
+type OpenTerminal = (rows: number, cols: number) => Promise<{ chat: string; name: string; transport?: RuntimeTransport; close?: () => Promise<void> }>
 
 /** Draws a runtime terminal: `open` names it, or starts it at the panel's size. */
 function TerminalSession({ active, open, label, onOutput, onExit, onRestart }: {
@@ -381,7 +384,7 @@ function TerminalSession({ active, open, label, onOutput, onExit, onRestart }: {
       setStatus(message)
       onExitRef.current?.({ error: message })
     }
-    const attach = (chat: string, name: string) => {
+    const attach = (chat: string, name: string, transport?: RuntimeTransport) => {
       const opened = connectAgentTerminal(chat, name, {
         onStart: ({ interactive }) => {
           if (disposed) return
@@ -409,7 +412,7 @@ function TerminalSession({ active, open, label, onOutput, onExit, onRestart }: {
           onExitRef.current?.({ code })
         },
         onError: error => fail(/404/.test(error.message) ? 'This terminal has ended.' : error.message),
-      })
+      }, transport)
       connection = opened
     }
     // Let StrictMode's probe cleanup cancel the start before it opens a shell.
@@ -417,7 +420,7 @@ function TerminalSession({ active, open, label, onOutput, onExit, onRestart }: {
       open(terminal.rows, terminal.cols).then(opened => {
         if (disposed) { void opened.close?.(); return }
         close = opened.close
-        attach(opened.chat, opened.name)
+        attach(opened.chat, opened.name, opened.transport)
       }, reason => fail(`Could not open a terminal: ${reason instanceof Error ? reason.message : String(reason)}`))
     }, 0)
     const resizeSubscription = terminal.onResize(size => connection?.resize(size.rows, size.cols))

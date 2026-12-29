@@ -11,7 +11,6 @@ const settings = new Map([
   ['providers', 'providers'],
   ['models', 'models'],
   ['general', 'general'],
-  ['workspace-settings', 'workspace'],
 ])
 const mode = new URLSearchParams(window.location.search).get('desktop-gallery-screen') ?? 'workspace'
 const preview = createMockRuntimePreview(isMockRuntimePreviewMode(mode) ? mode : 'workspace')

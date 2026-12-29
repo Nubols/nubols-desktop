@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { configureRuntimeHostServices } from '@nebula/runtime-ui'
+import { createElement } from 'react'
+import { configureRuntimeHostServices, type ClaudeSetupProps } from '@nebula/runtime-ui'
 import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
@@ -43,6 +44,27 @@ export function getHostTransport(): RuntimeTransport | null {
   return activeHostTransport
 }
 
+/** Where this app keeps its choices for a machine: `remote` as in configureHost. */
+export function machinePreferences(remote: string | null): Pick<Storage, 'getItem' | 'setItem'> {
+  return remote ? {
+    getItem: key => localStorage.getItem(remote + ':' + key),
+    setItem: (key, value) => localStorage.setItem(remote + ':' + key, value),
+  } : localStorage
+}
+
+const environmentLabel = (remote: string | null) => remote
+  ? 'this remote environment'
+  : navigator.userAgent.includes('Windows') ? 'the selected WSL environment' : 'this computer'
+
+/** Provider sign-ins on a machine that is not the one in use. */
+export function machineProviderServices(remote: string | null, transport: RuntimeTransport) {
+  return {
+    claudeSetup: (props: ClaudeSetupProps) => createElement(DesktopClaudeSetup, { ...props, transport }),
+    antigravitySetup: (props: ClaudeSetupProps) => createElement(DesktopAntigravitySetup, { ...props, transport }),
+    claudeEnvironmentLabel: environmentLabel(remote),
+  }
+}
+
 export function configureHost(remote: string | null) {
   const added = newServices(remote)
   configureRuntimeHostServices({
@@ -50,9 +72,7 @@ export function configureHost(remote: string | null) {
     interceptExternalLinks: true,
     claudeSetup: DesktopClaudeSetup,
     antigravitySetup: DesktopAntigravitySetup,
-    claudeEnvironmentLabel: remote
-      ? 'this remote environment'
-      : navigator.userAgent.includes('Windows') ? 'the selected WSL environment' : 'this computer',
+    claudeEnvironmentLabel: environmentLabel(remote),
     readClipboardImage,
     openExternalUrl: openUrl,
     chooseDirectory: remote ? undefined : () => invoke<string | null>('pick_project_directory'),
@@ -61,9 +81,6 @@ export function configureHost(remote: string | null) {
       const imageTypes: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml' }
       return picked.map(entry => ({ path: entry.path, file: new File([new Uint8Array(entry.bytes)], entry.name, { type: imageTypes[entry.name.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' }) }))
     },
-    preferences: remote ? {
-      getItem: key => localStorage.getItem(remote + ':' + key),
-      setItem: (key, value) => localStorage.setItem(remote + ':' + key, value),
-    } : localStorage,
+    preferences: machinePreferences(remote),
   })
 }

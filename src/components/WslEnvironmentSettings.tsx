@@ -3,10 +3,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { Button, ContextSelect, FormMessage, Input, SettingsPage, SettingsRow, SettingsRows } from '@nebula/runtime-ui'
 import { environmentChoice, sameWslEnvironment, type WslEnvironmentStatus } from '../wslEnvironment'
 
-/** Windows host UI only; shared by first launch and the host's Settings section. */
-export function WslEnvironmentSettings({ onApplied, onClose }: {
+/** Windows host UI only; shared by first launch and Settings, General. */
+export function WslEnvironmentSettings({ onApplied, onClose, page = true }: {
   onApplied: () => Promise<void>
   onClose?: () => void
+  /** Alone, or as a part of the General settings page. */
+  page?: boolean
 }) {
   const [status, setStatus] = useState<WslEnvironmentStatus | null>(null)
   const [mode, setMode] = useState<'managed' | 'existing'>('managed')
@@ -41,7 +43,9 @@ export function WslEnvironmentSettings({ onApplied, onClose }: {
     finally { setBusy(false) }
   }
   const muted = 'mobile-secondary text-ui-sm leading-5 text-[var(--color-text-muted)]'
-  return <SettingsPage title="Linux environment" description="Where Nubols runs on Windows. Only the environment managed by Nubols is tested and supported.">
+  const title = 'Linux environment'
+  const description = 'Where Nubols runs on Windows. Only the environment managed by Nubols is tested and supported.'
+  const content = <>
     {status && <fieldset disabled={busy} className="min-w-0 disabled:opacity-60"><SettingsRows>
       <SettingsRow label="Environment" description={mode === 'managed'
         ? 'Nubols prepares and maintains its own WSL 2 distribution. Your workspace and managed Claude installation stay outside its virtual disk.'
@@ -73,5 +77,7 @@ export function WslEnvironmentSettings({ onApplied, onClose }: {
         </Button> : <Button size="small" variant="secondary" disabled={!error} onClick={() => setAttempt(value => value + 1)}>{error ? 'Retry' : 'Loading…'}</Button>}
       </div>
     </div>
-  </SettingsPage>
+  </>
+  return page ? <SettingsPage title={title} description={description}>{content}</SettingsPage>
+    : <SettingsRows title={title} description={description}><div className="space-y-4">{content}</div></SettingsRows>
 }

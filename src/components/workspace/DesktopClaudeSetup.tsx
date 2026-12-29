@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, type ClaudeSetupProps } from '@nebula/runtime-ui'
+import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { AgentTerminalSession, DesktopTerminalSession } from './DesktopTerminal'
 import { createClaudeLinkReader } from './claudeSetupLinks'
 import { getHostTransport } from '../../runtime/host'
 
-function RuntimeLoginTerminal({ route, label, onOutput, onExit }: {
+/** `transport`: the machine to sign in on, when that is not the one in use. */
+type SetupProps = ClaudeSetupProps & { transport?: RuntimeTransport }
+
+function RuntimeLoginTerminal({ route, label, transport: given, onOutput, onExit }: {
   route: '/auth/claude' | '/auth/antigravity'
   label: string
+  transport?: RuntimeTransport
   onOutput?: (chunk: Uint8Array) => void
   onExit?: (result: { code?: number | null; error?: string }) => void
 }) {
@@ -15,7 +20,7 @@ function RuntimeLoginTerminal({ route, label, onOutput, onExit }: {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const transport = getHostTransport()
+    const transport = given ?? getHostTransport()
     let disposed = false
     let opened: { chat: string; terminal: string } | null = null
     const start = transport
@@ -55,14 +60,14 @@ function RuntimeLoginTerminal({ route, label, onOutput, onExit }: {
         ).catch(() => {})
       }
     }
-  }, [route, label, onExit])
+  }, [route, label, given, onExit])
 
   if (error) return <div role="alert" className="p-3 text-xs text-[var(--color-status-danger)]">{error}</div>
   if (!session) return <div role="status" className="p-3 text-xs text-[var(--color-text-muted)]">Starting {label} sign-in…</div>
-  return <AgentTerminalSession active chat={session.chat} name={session.terminal} label={`${label} sign-in`} onOutput={onOutput} onExit={onExit} />
+  return <AgentTerminalSession active transport={given} chat={session.chat} name={session.terminal} label={`${label} sign-in`} onOutput={onOutput} onExit={onExit} />
 }
 
-function RuntimeCliSetup({ route, label, action, onExit }: ClaudeSetupProps & { route: '/auth/claude' | '/auth/antigravity'; label: string }) {
+function RuntimeCliSetup({ route, label, action, transport, onExit }: SetupProps & { route: '/auth/claude' | '/auth/antigravity'; label: string }) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -91,16 +96,16 @@ function RuntimeCliSetup({ route, label, action, onExit }: ClaudeSetupProps & { 
     {error && <p role="alert" className="border-b border-[var(--color-border-subtle)] px-3 py-2 text-ui-sm text-[var(--color-status-danger)]">{error}</p>}
     <div className="h-72 min-w-0 bg-[var(--color-surface-sidebar)] px-1">
       {action === 'login'
-        ? <RuntimeLoginTerminal route={route} label={label} onOutput={output} onExit={onExit} />
+        ? <RuntimeLoginTerminal transport={transport} route={route} label={label} onOutput={output} onExit={onExit} />
         : <DesktopTerminalSession active setupAction={action} onOutput={output} onExit={onExit} />}
     </div>
   </div>
 }
 
-export function DesktopClaudeSetup(props: ClaudeSetupProps) {
+export function DesktopClaudeSetup(props: SetupProps) {
   return <RuntimeCliSetup {...props} route="/auth/claude" label="Claude" />
 }
 
-export function DesktopAntigravitySetup(props: ClaudeSetupProps) {
+export function DesktopAntigravitySetup(props: SetupProps) {
   return <RuntimeCliSetup {...props} route="/auth/antigravity" label="Antigravity" />
 }

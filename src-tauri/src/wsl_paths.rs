@@ -15,7 +15,7 @@ pub fn translate(raw: &str, distro: &str) -> Result<String, String> {
             let rest = &normalized[prefix.len()..];
             let (owner, path) = rest.split_once('/').unwrap_or((rest, ""));
             if !owner.eq_ignore_ascii_case(distro) {
-                return Err(format!("This folder belongs to WSL distribution '{owner}', but Nubols is using '{distro}'. Select '{owner}' in Settings → Linux environment first."));
+                return Err(format!("This folder belongs to WSL distribution '{owner}', but Nubols is using '{distro}'. Select '{owner}' in Settings → General, under Linux environment, first."));
             }
             return Ok(format!("/{}", path.trim_start_matches('/')));
         }

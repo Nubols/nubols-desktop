@@ -5,7 +5,7 @@ the host and do not show it.
 
 New installations ask for a Linux environment before starting the Agent.
 Existing managed installations keep their current environment. Change it in
-**Settings → Linux environment** or the account menu.
+**Settings → General**, under **Linux environment**, or from the account menu.
 
 - **Managed by Nubols** is the recommended, tested environment. Nubols imports
   its bundled WSL 2 image and may replace that managed distro during an update.

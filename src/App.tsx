@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Machines } from './components/Machines'
-import { configureHost, setHostTransport } from './runtime/host'
+import { configureHost, machinePreferences, machineProviderServices, setHostTransport } from './runtime/host'
 import { runtimeKey, cloudEnded, cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
 import { beginCloudLogin, cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
@@ -19,8 +19,8 @@ import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
-import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
-import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server, Smartphone, Laptop, Cloud } from 'lucide-react'
+import type { RuntimeWorkspaceProps, SettingsMachine } from '@nebula/runtime-ui'
+import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server, Laptop, Cloud } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
 
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
@@ -53,6 +53,9 @@ interface AppProps {
   >
 }
 
+/** What this app keeps for it is stored under this. */
+const hostKey = (item: Remote) => JSON.stringify([item.address, item.workspace])
+
 /** As in Settings, Machines. */
 const remoteIcon = (item: Remote) => item.address === cloudName ? <Cloud /> : <Server />
 
@@ -64,9 +67,10 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [restored, setRestored] = useState<{ unreachable: string[] } | null>(desktop ? null : { unreachable: [] })
   const [selectedChat, setSelectedChat] = useState<string | null>(null)
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
-  const [settingsRequest, setSettingsRequest] = useState<{ section: string } | null>(null)
+  const [settingsRequest, setSettingsRequest] = useState<{ section: string; machine?: string } | null>(null)
   const chrome = desktopWindowChrome()
-  const windowsWsl = desktop && !remote && navigator.userAgent.includes('Windows')
+  const windows = desktop && navigator.userAgent.includes('Windows')
+  const windowsWsl = windows && !remote
   // Only while the runtime cannot start: Settings, which has the same form, needs it running.
   const [environmentOpen, setEnvironmentOpen] = useState(false)
   const [updatesOpen, setUpdatesOpen] = useState(false)
@@ -90,6 +94,11 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     ...(desktopTransport || suppliedTransport ? [{ id: 'local', label: 'Local', icon: <Laptop />, transport: localTransport }] : []),
     ...connected.map(item => ({ id: runtimeKey(item), label: item.name, icon: remoteIcon(item), transport: remoteTransport(item.id) })),
   ], [connected, desktopTransport, suppliedTransport, localTransport])
+  const localServices = useMemo(() => machineProviderServices(null, localTransport), [localTransport])
+  const remoteMachines = useMemo(() => new Map(connected.map(item => {
+    const transport = remoteTransport(item.id), key = hostKey(item)
+    return [item.id, { transport, preferences: machinePreferences(key), providerHostServices: machineProviderServices(key, transport) }]
+  })), [connected])
   const transport = useMemo(() => remote ? remoteTransport(remote.id) : localTransport, [remote, localTransport])
   // The workspace mounts at once on a transport that waits for the runtime,
   // so it shows its own loading skeletons while Nubols starts, then fills in.
@@ -148,11 +157,13 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   }, [desktop, remote])
 
   const environmentApplied = useCallback(async () => {
+    // Changed while another machine is in use: that one goes on.
+    if (remote) return setDesktopTransport(await configureDesktopRuntime())
     setEnvironmentOpen(false)
     setRuntimeError(undefined)
     setDesktopTransport(null)
     await retryRuntime()
-  }, [retryRuntime, setEnvironmentOpen, setRuntimeError, setDesktopTransport])
+  }, [remote, retryRuntime, setEnvironmentOpen, setRuntimeError, setDesktopTransport])
 
   const switchRuntime = useCallback((next: Remote | null, chat: string | null = null, folder: string | null = null) => {
     setRuntimeError(undefined)
@@ -162,7 +173,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     // would open Settings again there.
     setSettingsRequest(null)
     setEnvironmentOpen(false)
-    configureHost(next ? JSON.stringify([next.address, next.workspace]) : null)
+    configureHost(next ? hostKey(next) : null)
     if (next) setConnected(items => items.some(item => item.id === next.id) ? items : [...items, next])
     setSelectedChat(chat)
     setSelectedFolder(folder)
@@ -232,6 +243,16 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     setSettingsRequest({ section: 'machines' })
   }
 
+  // Settings shows any of them, whichever is in use.
+  const machines: SettingsMachine[] = [{
+    id: 'local', label: 'Local', icon: <Laptop />, environment: 'local', transport: remote ? localTransport : startup.transport,
+    preferences: machinePreferences(null), providerHostServices: localServices,
+    general: windows ? <WslEnvironmentSettings page={false} onApplied={environmentApplied} /> : undefined,
+  }, ...connected.map((item): SettingsMachine => ({
+    id: runtimeKey(item), label: item.name, icon: remoteIcon(item), environment: 'remote', ...remoteMachines.get(item.id)!,
+    remoteControls: <RemoteAccess item={item} onRemove={() => disconnect(item)} />,
+  }))]
+
   return (
     <div className="contents" style={desktop ? windowChromeStyle(chrome, { extraRightControls: shownTools ? 1 : 0 }) : undefined}>
       {desktop && <DesktopTitleBar chrome={chrome} workspaceTools={shownTools} dragRegion={choosingEnvironment || availability === 'unavailable'} />}
@@ -265,13 +286,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             additionalSettingsSections={desktop ? [{
               id: 'machines', label: 'Machines', accountMenuLabel: 'Machines', group: CONNECT_GROUP, icon: <Server size={15} />,
               content: <Machines key={machinesOpening.times} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchInSettings} add={machinesOpening.add} onOpened={machinesOpened} />,
-            }, ...remote ? [{
-              id: 'remote-controls', label: 'Remote controls', group: CONNECT_GROUP, icon: <Smartphone size={15} />,
-              content: <RemoteAccess item={remote} onRemove={() => disconnect(remote)} />,
-            }] : [], ...windowsWsl ? [{
-              id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
-              content: <WslEnvironmentSettings onApplied={environmentApplied} />,
-            }] : []] : undefined}
+            }] : undefined}
             settingsRequest={settingsRequest}
             enableWelcome={desktop && !remote}
             phoneAccount={phoneAccount}
@@ -296,6 +311,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
                 const owner = connected.find(item => runtimeKey(item) === id)
                 if (owner) switchRuntime(owner, null, folder)
               },
+              machines,
               peers: runtimes.filter(item => item.id !== (remote ? runtimeKey(remote) : 'local')),
               open: (id, chat) => {
                 if (id === 'local') return switchRuntime(null, chat)
@@ -305,7 +321,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             } : undefined}
             {...workspaceProps}
             transport={startup.transport}
-            identityMenuItems={desktop ? [{ label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'linux-environment' }) }] : [])] : undefined}
+            identityMenuItems={desktop ? [{ label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windows ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'general', machine: 'local' }) }] : [])] : undefined}
             externalNavigation={desktop ? [{
               id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={13} />,
               background: dashboardOverShader ? 'shader' : 'plain', onSelect: () => {},
