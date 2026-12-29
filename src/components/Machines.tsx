@@ -23,7 +23,10 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
   iconOf: (item: Remote) => ReactNode
   connected: Remote[]
   disconnect: (item: Remote) => Promise<void>
-  current: Remote | null; onSwitch: (value: Remote | null) => void
+  /** The machine in use, whose details show first. */
+  current: Remote | null
+  /** A machine was just connected. */
+  onSwitch: (value: Remote) => void
   /** Opened by the sidebar's +: starts on Add machine, once. */
   add: boolean; onOpened: () => void
 }) {
@@ -123,7 +126,6 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
       onSwitch(active)
     } catch (reason) { setError(String(reason)) } finally { setBusy(false); setToken('') }
   }
-  const note = (is: boolean) => is ? 'Current' : undefined
   const selected = mode === 'form' ? editing ? `saved:${editing}` : 'add' : mode
   return <MachinesSettings disabled={busy} selected={selected}
     onSelect={id => {
@@ -132,20 +134,16 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
       else choose(entries.find(item => `saved:${item.name}` === id) ?? empty)
     }}
     machines={[
-      { id: 'local', ...here, note: note(!current), runtime: 'local' },
-      { id: 'cloud', label: 'Nubols Cloud', icon: cloudLive ? iconOf(cloudLive) : <Cloud />, note: note(current?.address === 'Nubols Cloud'), runtime: cloudLive ? runtimeKey(cloudLive) : null },
+      { id: 'local', ...here, note: 'This machine', runtime: 'local' },
+      { id: 'cloud', label: 'Nubols Cloud', icon: cloudLive ? iconOf(cloudLive) : <Cloud />, runtime: cloudLive ? runtimeKey(cloudLive) : null },
       ...entries.map(item => {
         const live = connected.find(other => other.name === item.name)
-        return { id: `saved:${item.name}`, label: item.name, icon: live ? iconOf(live) : <Server />, note: note(current?.name === item.name && current.address === item.address), runtime: live ? runtimeKey(live) : null }
+        return { id: `saved:${item.name}`, label: item.name, icon: live ? iconOf(live) : <Server />, runtime: live ? runtimeKey(live) : null }
       }),
     ]}
     notice={listError && <FormMessage tone="danger" role="alert" className="break-words px-2">{listError}</FormMessage>}>
-        {mode === 'local' ? <>
-          <p>This computer, shared with the terminal: <code>nubols</code> shows the same sessions and machines. Sessions, files and provider sign-ins stay here.</p>
-          {current && <div className="flex justify-end">
-            <Button size="small" variant="primary" onClick={() => onSwitch(null)}>Use {here.label}<ArrowRight size={14} /></Button>
-          </div>}
-        </> : mode === 'cloud' ? (cloudLive ? <>
+        {mode === 'local' ? <p>This computer, shared with the terminal: <code>nubols</code> shows the same sessions and machines. Sessions, files and provider sign-ins stay here.</p>
+        : mode === 'cloud' ? (cloudLive ? <>
           <CloudAccountDetails key={cloudLive.id} id={cloudLive.id} />
           {connectedActions(cloudLive)}
         </> : challenge ? <>
@@ -206,9 +204,6 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
           setError('')
           void disconnect(item).catch(reason => setError(String(reason))).finally(() => setBusy(false))
         }}>{item.address === 'Nubols Cloud' ? <><LogOut size={13} />Log out</> : <><Unplug size={13} />Disconnect</>}</Button>
-        {item.id === current?.id
-          ? null
-          : <Button size="small" variant="primary" onClick={() => onSwitch(item)}>Use {item.name}<ArrowRight size={14} /></Button>}
       </div>
     </>
   }

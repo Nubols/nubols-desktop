@@ -13,7 +13,7 @@ const screens = [
   { value: 'session', label: 'Chat and composer' },
   { value: 'appearance', label: 'Settings · Appearance' },
   { value: 'providers', label: 'Settings · Providers' },
-  { value: 'models', label: 'Settings · Models' },
+  { value: 'models', label: 'Settings · Sessions' },
   { value: 'general', label: 'Settings · General' },
   { value: 'workspace-settings', label: 'Settings · Workspace' },
   { value: 'agents', label: 'Agents' },
