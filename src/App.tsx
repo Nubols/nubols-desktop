@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { Runtimes } from './components/Runtimes'
 import { configureHost, setHostTransport } from './runtime/host'
 import { cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
-import { onCloudLoginConnected } from './runtime/cloudLogin'
+import { beginCloudLogin, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
@@ -196,6 +197,14 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* Remote access says why */ }) }, [desktop, cloudId])
   const phoneAccount = useMemo(() => desktop ? { signedIn: Boolean(cloudId), share: shareComputer } : undefined, [desktop, cloudId])
 
+  // Settings shows the code and waits; the browser opens where it is approved.
+  function logIntoCloud() {
+    void beginCloudLogin().then(challenge => {
+      setSettingsRequest({ section: 'runtimes' })
+      if (challenge) void openUrl(challenge.verificationUrl).catch(() => { /* the page shows the address */ })
+    })
+  }
+
   async function disconnect(item: Remote) {
     await invoke('disconnect_remote', { id: item.id })
     setConnected(items => items.filter(other => other.id !== item.id))
@@ -242,6 +251,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             settingsRequest={settingsRequest}
             enableWelcome={desktop && !remote}
             phoneAccount={phoneAccount}
+            onCloudLogin={desktop && !cloudId ? logIntoCloud : undefined}
             initialChat={selectedChat}
             runtimeDirectory={desktop ? {
               id: remote ? runtimeKey(remote) : 'local',
@@ -249,6 +259,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
               // Fixed order: switching runtime does not move them in the sidebar.
               order: runtimes.map(item => item.id),
               manage: () => setSettingsRequest({ section: 'runtimes' }),
+              add: () => setSettingsRequest({ section: 'runtimes' }),
               select: id => {
                 if (id === 'local') return switchRuntime(null)
                 const owner = connected.find(item => runtimeKey(item) === id)

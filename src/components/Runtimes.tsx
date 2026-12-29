@@ -33,7 +33,7 @@ export function Runtimes({ current, connected, disconnect, onSwitch }: {
     )
     return () => { current = false }
   }, [])
-  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => challenge ? 'cloud' : 'local')
+  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => challenge || cloud.error ? 'cloud' : 'local')
   const [entry, setEntry] = useState<Connection>(empty)
   const [editing, setEditing] = useState('')
   const [token, setToken] = useState('')
