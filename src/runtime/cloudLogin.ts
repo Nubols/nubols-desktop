@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { cancelCloudLogin, pollCloudLogin, startCloudLogin, type CloudChallenge, type Remote } from './remote'
 
 /**
@@ -11,10 +12,12 @@ export interface CloudLoginState {
   /** When the code stops working, in ms since the epoch. */
   expiresAt: number
   starting: boolean
+  /** Seconds until the browser opens by itself; 0 when it will not. */
+  opensIn: number
   error: string
 }
 
-let state: CloudLoginState = { challenge: null, expiresAt: 0, starting: false, error: '' }
+let state: CloudLoginState = { challenge: null, expiresAt: 0, starting: false, opensIn: 0, error: '' }
 const listeners = new Set<() => void>()
 let connected: ((remote: Remote) => void) | null = null
 // Each sign-in polls under its own number; a newer one stops the older loop.
@@ -40,7 +43,28 @@ export function onCloudLoginConnected(handler: ((remote: Remote) => void) | null
 export function cancelPendingCloudLogin() {
   generation++
   if (state.challenge) void cancelCloudLogin(state.challenge.loginId).catch(() => {})
-  set({ challenge: null, expiresAt: 0, starting: false })
+  set({ challenge: null, expiresAt: 0, starting: false, opensIn: 0 })
+}
+
+/** Opens the page the code is entered on, now. */
+export function openCloudLogin() {
+  set({ opensIn: 0 })
+  if (state.challenge) void openUrl(state.challenge.verificationUrl).catch(() => { /* the page shows the address */ })
+}
+
+const SHOW_CODE_SECONDS = 3
+
+/** Starts a sign-in and opens the browser once the code has been on screen for a moment. */
+export async function beginCloudLoginInBrowser(): Promise<void> {
+  const challenge = await beginCloudLogin()
+  if (!challenge) return
+  for (let left = SHOW_CODE_SECONDS; left > 0; left--) {
+    set({ opensIn: left })
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    // Cancelled, replaced by a new code, or already opened by hand.
+    if (state.challenge !== challenge || state.opensIn !== left) return
+  }
+  openCloudLogin()
 }
 
 /** Cloud ended the sign-in the app had; the Machines page says so. */
@@ -78,7 +102,7 @@ async function poll(mine: number, challenge: CloudChallenge) {
       if (mine !== generation) return
       if (result.status === 'connected') {
         generation++
-        set({ challenge: null, expiresAt: 0 })
+        set({ challenge: null, expiresAt: 0, opensIn: 0 })
         connected?.(result.remote)
         return
       }
@@ -86,7 +110,7 @@ async function poll(mine: number, challenge: CloudChallenge) {
     } catch (reason) {
       if (mine !== generation) return
       generation++
-      set({ challenge: null, expiresAt: 0, error: String(reason) })
+      set({ challenge: null, expiresAt: 0, opensIn: 0, error: String(reason) })
       return
     }
   }

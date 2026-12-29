@@ -1,9 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import { Machines } from './components/Machines'
 import { configureHost, machinePreferences, machineProviderServices, setHostTransport } from './runtime/host'
 import { runtimeKey, cloudEnded, cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
-import { beginCloudLogin, cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
+import { beginCloudLoginInBrowser, cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { CONNECT_GROUP, NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
@@ -233,10 +232,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   // Settings shows the code and waits; the browser opens where it is approved.
   function logIntoCloud() {
-    void beginCloudLogin().then(challenge => {
-      setSettingsRequest({ section: 'machines' })
-      if (challenge) void openUrl(challenge.verificationUrl).catch(() => { /* the page shows the address */ })
-    })
+    void beginCloudLoginInBrowser()
+    setSettingsRequest({ section: 'machines' })
   }
 
   async function disconnect(item: Remote) {

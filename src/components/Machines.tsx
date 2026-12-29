@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, Cloud, Copy, ExternalLink, LogOut, RefreshCw, Server, Trash2, Unplug } from 'lucide-react'
-import { openUrl } from '@tauri-apps/plugin-opener'
 import { Button, Field, FormMessage, Input, MachinesSettings } from '@nebula/runtime-ui'
 import {
   cloudAccount,
@@ -13,7 +12,7 @@ import {
   type Connection,
   type Remote,
 } from '../runtime/remote'
-import { beginCloudLogin, cancelPendingCloudLogin, useCloudLogin } from '../runtime/cloudLogin'
+import { beginCloudLogin, beginCloudLoginInBrowser, cancelPendingCloudLogin, openCloudLogin, useCloudLogin } from '../runtime/cloudLogin'
 
 const empty = { name: '', address: '', workspace: '' }
 
@@ -44,7 +43,7 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
     )
     return () => { current = false }
   }, [])
-  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => add ? 'form' : challenge || cloud.error || current?.address === 'Nubols Cloud' ? 'cloud' : current ? 'form' : 'local')
+  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => add ? 'form' : challenge || cloud.starting || cloud.error || current?.address === 'Nubols Cloud' ? 'cloud' : current ? 'form' : 'local')
   useEffect(() => { if (add) onOpened() }, [add, onOpened])
   const [entry, setEntry] = useState<Connection>(() => mode === 'form' && !add && current ? { name: current.name, address: current.address, workspace: current.workspace } : empty)
   const [editing, setEditing] = useState(entry.name)
@@ -85,8 +84,7 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
 
   async function signInWithCloud() {
     setCopied(false)
-    const next = await beginCloudLogin()
-    if (next) void openUrl(next.verificationUrl).catch(() => {})
+    await beginCloudLoginInBrowser()
   }
 
   async function newCode() {
@@ -148,20 +146,22 @@ export function Machines({ here, iconOf, current, connected, disconnect, onSwitc
           {connectedActions(cloudLive)}
         </> : challenge ? <>
           <p>In your browser, log into Nubols Cloud and enter this code. Check the account and the workspace before you allow it.</p>
-          <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--color-surface-recessed)] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--color-surface-recessed)] py-2.5 pl-5 pr-2.5">
             <span className="font-mono text-lg tracking-widest select-all">{challenge.userCode}</span>
             <Button variant="ghost" size="small" onClick={() => { void copyCode(challenge.userCode) }}>
               {copied ? <><Check size={13} />Copied</> : <><Copy size={13} />Copy</>}
             </Button>
           </div>
           <FormMessage className="break-all">{challenge.verificationUrl}</FormMessage>
-          <FormMessage role="status">{remaining > 0
+          <FormMessage role="status">{cloud.opensIn > 0
+            ? `Redirecting in ${cloud.opensIn} ${cloud.opensIn === 1 ? 'second' : 'seconds'}…`
+            : remaining > 0
             ? `Waiting for approval (expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')})…`
             : 'This code has expired. Get a new one to log in.'}</FormMessage>
           <div className="flex justify-end gap-2">
             <Button size="small" variant="secondary" onClick={cancelPendingCloudLogin}>Cancel</Button>
             <Button size="small" variant={remaining > 0 ? 'secondary' : 'primary'} disabled={cloud.starting} onClick={() => { void newCode() }}><RefreshCw size={13} />{cloud.starting ? 'Getting code…' : 'New code'}</Button>
-            {remaining > 0 && <Button size="small" variant="primary" onClick={() => { void openUrl(challenge.verificationUrl).catch(() => {}) }}>Open in browser<ExternalLink size={13} /></Button>}
+            {remaining > 0 && <Button size="small" variant="primary" onClick={openCloudLogin}>Open in browser<ExternalLink size={13} /></Button>}
           </div>
         </> : <>
           <p>Log in to use your cloud workspace from here. Your browser opens, and you approve this app there with a one-time code.</p>
