@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { Connections } from './components/Connections'
+import { Runtimes } from './components/Runtimes'
 import { configureHost, setHostTransport } from './runtime/host'
 import { cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
 import { onCloudLoginConnected } from './runtime/cloudLogin'
@@ -193,7 +193,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
 
   const cloudId = connected.find(item => item.address === cloudName)?.id
   // The account keeps the address; this corrects it after a new sign-in or a renamed computer.
-  useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* the Phone page says why */ }) }, [desktop, cloudId])
+  useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* Remote access says why */ }) }, [desktop, cloudId])
   const phoneAccount = useMemo(() => desktop ? { signedIn: Boolean(cloudId), share: shareComputer } : undefined, [desktop, cloudId])
 
   async function disconnect(item: Remote) {
@@ -233,8 +233,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             key={startupKey}
             environment={remote ? 'remote' : 'local'}
             additionalSettingsSections={desktop ? [{
-              id: 'connections', label: 'Connections', group: 'Desktop', icon: <Server size={14} />,
-              content: ({ phone }) => <Connections phone={phone} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
+              id: 'runtimes', label: 'Runtimes', group: 'Desktop', icon: <Server size={14} />,
+              content: <Runtimes connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
             }, ...windowsWsl ? [{
               id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
@@ -248,7 +248,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
               label: remote?.name ?? 'Local',
               // Fixed order: switching runtime does not move them in the sidebar.
               order: runtimes.map(item => item.id),
-              manage: () => setSettingsRequest({ section: 'connections' }),
+              manage: () => setSettingsRequest({ section: 'runtimes' }),
               select: id => {
                 if (id === 'local') return switchRuntime(null)
                 const owner = connected.find(item => runtimeKey(item) === id)
@@ -263,7 +263,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             } : undefined}
             {...workspaceProps}
             transport={startup.transport}
-            identityMenuItems={desktop ? [{ label: 'Connections', icon: <Server size={14} />, onSelect: () => setSettingsRequest({ section: 'connections' }) }, { label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'linux-environment' }) }] : [])] : undefined}
+            identityMenuItems={desktop ? [{ label: 'Runtimes', icon: <Server size={14} />, onSelect: () => setSettingsRequest({ section: 'runtimes' }) }, { label: 'Updates', icon: <RefreshCw size={14} />, onSelect: () => setUpdatesOpen(true) }, ...(windowsWsl ? [{ label: 'Linux environment', icon: <Monitor size={14} />, onSelect: () => setSettingsRequest({ section: 'linux-environment' }) }] : [])] : undefined}
             externalNavigation={desktop ? [{
               id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={13} />,
               background: dashboardOverShader ? 'shader' : 'plain', onSelect: () => {},

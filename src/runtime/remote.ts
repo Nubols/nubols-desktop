@@ -126,7 +126,11 @@ export async function shareComputer(host: string | null, name: string): Promise<
 
 /** Brings the account up to date after a start or a new Cloud sign-in. */
 export async function syncSharedComputer(): Promise<void> {
-  const access = await (await localRequest('/phone-access')).json() as { on: boolean; account?: boolean; host?: string; name?: string }
+  type Access = { on: boolean; account?: boolean; host?: string; name?: string }
+  let access = await (await localRequest('/phone-access')).json() as Access
+  if (access.on && access.account === false) {
+    access = await (await localRequest('/phone-access', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: true }) })).json() as Access
+  }
   if (access.on && access.account && access.host) await shareComputer(access.host, access.name ?? '')
 }
 

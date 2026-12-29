@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, RefreshCw, Server, Smartphone, Trash2, Unplug } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Check, Cloud, Copy, ExternalLink, Laptop, Plus, RefreshCw, Server, Trash2, Unplug } from 'lucide-react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Button, Field, FormMessage, Input } from '@nebula/runtime-ui'
 import {
@@ -14,9 +14,7 @@ import { beginCloudLogin, cancelPendingCloudLogin, useCloudLogin } from '../runt
 
 const empty = { name: '', address: '', workspace: '' }
 
-export function Connections({ current, connected, disconnect, onSwitch, phone }: {
-  /** The phone controls, or null where a phone cannot connect. */
-  phone: ReactNode
+export function Runtimes({ current, connected, disconnect, onSwitch }: {
   connected: Remote[]
   disconnect: (item: Remote) => Promise<void>
   current: Remote | null; onSwitch: (value: Remote | null) => void
@@ -35,7 +33,7 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
     )
     return () => { current = false }
   }, [])
-  const [mode, setMode] = useState<'local' | 'form' | 'cloud' | 'phone'>(() => challenge ? 'cloud' : 'local')
+  const [mode, setMode] = useState<'local' | 'form' | 'cloud'>(() => challenge ? 'cloud' : 'local')
   const [entry, setEntry] = useState<Connection>(empty)
   const [editing, setEditing] = useState('')
   const [token, setToken] = useState('')
@@ -69,12 +67,6 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
     setError('')
   }
 
-  function choosePhone() {
-    setMode('phone')
-    setEditing('')
-    setError('')
-  }
-
   async function reload() {
     try { setEntries(await savedConnections()); setListError('') } catch (reason) { setListError(String(reason)) }
   }
@@ -101,7 +93,7 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
   async function submit() {
     const name = entry.name.trim()
     const address = entry.address.trim()
-    if (!name || !address) { setError('Enter a connection name and server.'); return }
+    if (!name || !address) { setError('Enter a name and a server.'); return }
     if (['local', 'nubols cloud'].includes(name.toLowerCase()) || connected.some(item => item.name === name) ||
         entries.some(item => item.name === name && item.name !== editing)) {
       setError('That name is already in use.')
@@ -116,7 +108,7 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
       const earlier = entries.find(item => item.name === editing)
       const changed = !earlier || earlier.name !== next.name || earlier.address !== next.address || earlier.workspace !== next.workspace
       if (changed) {
-        try { await rememberConnection(next, earlier ? earlier.name : '') } catch (reason) { console.warn('Could not save this connection:', reason) }
+        try { await rememberConnection(next, earlier ? earlier.name : '') } catch (reason) { console.warn('Could not save this runtime:', reason) }
         await reload()
       }
       onSwitch(active)
@@ -125,19 +117,16 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
   const muted = 'text-[12px] leading-5 text-[var(--color-text-muted)]'
   const row = (selected: boolean) => 'w-full justify-start gap-2 [&_svg]:size-[15px]' + (selected ? ' bg-[var(--color-surface-selected)] text-[var(--color-text-primary)]' : '')
   const currentTag = <span className="ml-auto text-[11px] text-[var(--color-text-muted)]">Current</span>
-  return <section aria-labelledby="connections-title" className="mx-auto w-full max-w-3xl space-y-4 text-[13px] text-[var(--color-text-primary)]">
+  return <section aria-labelledby="runtimes-title" className="mx-auto w-full max-w-3xl space-y-4 text-[13px] text-[var(--color-text-primary)]">
     <div>
-      <h2 id="connections-title" className="text-[15px] font-semibold">Connections</h2>
-      <p className={'mt-1 ' + muted}>Runtimes this app can use. Each session runs on the runtime it was started on.</p>
+      <h2 id="runtimes-title" className="text-[15px] font-semibold">Runtimes</h2>
+      <p className={'mt-1 ' + muted}>Where Nubols runs your sessions. Each session stays on the runtime it was started on.</p>
     </div>
     <fieldset disabled={busy} className="grid min-w-0 grid-cols-[36%_1fr] gap-3 disabled:opacity-60">
       <nav aria-label="Runtimes" className="max-h-80 space-y-1 overflow-y-auto">
         <Button variant="ghost" aria-pressed={mode === 'local'} className={row(mode === 'local')} onClick={chooseLocal}>
           <Laptop size={15} /><span className="truncate">Local</span>{!current && currentTag}
         </Button>
-        {phone && <Button variant="ghost" aria-pressed={mode === 'phone'} className={row(mode === 'phone')} onClick={choosePhone}>
-          <Smartphone size={15} /><span className="truncate">Phone</span>
-        </Button>}
         <Button variant="ghost" aria-pressed={mode === 'cloud'} className={row(mode === 'cloud')} onClick={chooseCloud}>
           <Cloud size={15} /><span className="truncate">Nubols Cloud</span>{current?.address === 'Nubols Cloud' && currentTag}
         </Button>
@@ -145,14 +134,13 @@ export function Connections({ current, connected, disconnect, onSwitch, phone }:
           <Server size={15} /><span className="truncate">{item.name}</span>{current?.name === item.name && current.address === item.address && currentTag}
         </Button>)}
         <Button variant="ghost" aria-pressed={mode === 'form' && !editing} className={row(mode === 'form' && !editing)} onClick={() => choose(empty)}>
-          <Plus size={15} />New connection
+          <Plus size={15} />Add runtime
         </Button>
         {listError && <FormMessage tone="danger" role="alert" className="break-words px-2">{listError}</FormMessage>}
       </nav>
       <div className="min-w-0 space-y-4 border-l border-[var(--color-border-subtle)] pl-5">
-        {/* Its first row brings its own space above; the other panels start at the top. */}
-        {mode === 'phone' && phone ? <div className="-mt-3.5">{phone}</div> : mode === 'local' || mode === 'phone' ? <>
-          <p className={muted}>Runs on this computer, shared with the terminal: <code>nubols</code> shows the same sessions and connections. Sessions, files and provider sign-ins stay here.</p>
+        {mode === 'local' ? <>
+          <p className={muted}>Runs on this computer, shared with the terminal: <code>nubols</code> shows the same sessions and runtimes. Sessions, files and provider sign-ins stay here.</p>
           {current && <div className="flex justify-end">
             <Button variant="primary" onClick={() => onSwitch(null)}>Use Local<ArrowRight size={14} /></Button>
           </div>}
