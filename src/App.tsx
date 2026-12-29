@@ -229,7 +229,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             environment={remote ? 'remote' : 'local'}
             additionalSettingsSections={desktop ? [{
               id: 'connections', label: 'Connections', group: 'Desktop', icon: <Server size={14} />,
-              content: <Connections connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
+              content: ({ phone }) => <Connections phone={phone} connected={connected} disconnect={disconnect} current={remote} onSwitch={switchRuntime} />,
             }, ...windowsWsl ? [{
               id: 'linux-environment', label: 'Linux environment', group: 'Desktop', icon: <Monitor size={14} />,
               content: <WslEnvironmentSettings onApplied={environmentApplied} />,
