@@ -393,7 +393,7 @@ pub async fn resume_cloud(
 /// Shows this computer in the user's Cloud account, by its address in their own
 /// Tailscale network, or takes it off (None). False without a Cloud sign-in.
 #[tauri::command]
-pub async fn share_computer(app: tauri::AppHandle, host: Option<String>) -> Result<bool, String> {
+pub async fn share_computer(app: tauri::AppHandle, host: Option<String>, name: String) -> Result<bool, String> {
     let Some(saved) = load_cloud(&app).await else {
         return Ok(false);
     };
@@ -404,7 +404,7 @@ pub async fn share_computer(app: tauri::AppHandle, host: Option<String>) -> Resu
     let response = build_http_client()?
         .post(format!("{origin}/api/workspaces/device/computer"))
         .bearer_auth(saved.token)
-        .json(&serde_json::json!({ "host": host }))
+        .json(&serde_json::json!({ "host": host, "name": name }))
         .timeout(Duration::from_secs(15))
         .send()
         .await

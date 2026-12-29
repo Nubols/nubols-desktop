@@ -119,15 +119,15 @@ export function openConnections(): string[] {
   } catch { return [] }
 }
 
-/** Lists this computer's address in the signed-in Cloud account, or takes it off (null). */
-export async function shareComputer(host: string | null): Promise<void> {
-  if (!await invoke<boolean>('share_computer', { host })) throw new Error('Sign in to Nubols Cloud again.')
+/** Lists this computer's name and address in the signed-in Cloud account, or takes it off (null). */
+export async function shareComputer(host: string | null, name: string): Promise<void> {
+  if (!await invoke<boolean>('share_computer', { host, name })) throw new Error('Sign in to Nubols Cloud again.')
 }
 
 /** Brings the account up to date after a start or a new Cloud sign-in. */
 export async function syncSharedComputer(): Promise<void> {
-  const access = await (await localRequest('/phone-access')).json() as { on: boolean; account?: boolean; host?: string }
-  if (access.on && access.account && access.host) await shareComputer(access.host)
+  const access = await (await localRequest('/phone-access')).json() as { on: boolean; account?: boolean; host?: string; name?: string }
+  if (access.on && access.account && access.host) await shareComputer(access.host, access.name ?? '')
 }
 
 /** `unreachable`: open at quit but not reachable now; tried again next start. */
