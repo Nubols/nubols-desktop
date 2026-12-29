@@ -2,8 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Machines } from './components/Machines'
 import { configureHost, setHostTransport } from './runtime/host'
-import { runtimeKey, cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
-import { beginCloudLogin, onCloudLoginConnected } from './runtime/cloudLogin'
+import { runtimeKey, cloudEnded, cloudName, rememberOpen, remoteTransport, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
+import { beginCloudLogin, cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { CONNECT_GROUP, NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
@@ -190,6 +190,22 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const cloudId = connected.find(item => item.address === cloudName)?.id
   // The account keeps the address; this corrects it after a new sign-in or a renamed computer.
   useEffect(() => { if (desktop && cloudId) void syncSharedComputer().catch(() => { /* Remote controls says why */ }) }, [desktop, cloudId])
+  // Removing this computer on the website ends its sign-in: noticed on coming back to the app.
+  const cloudCurrent = Boolean(cloudId) && remote?.id === cloudId
+  useEffect(() => {
+    if (!desktop || !cloudId) return
+    let live = true
+    const check = () => void cloudEnded(cloudId).then(ended => {
+      if (!ended || !live) return
+      cloudLoginEnded()
+      setConnected(items => items.filter(item => item.id !== cloudId))
+      if (!cloudCurrent) return
+      switchRuntime(null)
+      setSettingsRequest({ section: 'machines' })
+    })
+    window.addEventListener('focus', check)
+    return () => { live = false; window.removeEventListener('focus', check) }
+  }, [desktop, cloudId, cloudCurrent, switchRuntime])
   const phoneAccount = useMemo(() => desktop ? { signedIn: Boolean(cloudId), share: shareComputer } : undefined, [desktop, cloudId])
 
   // The sidebar's + opens Machines at Add machine, that once.

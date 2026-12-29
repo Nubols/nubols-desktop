@@ -43,6 +43,11 @@ export function cancelPendingCloudLogin() {
   set({ challenge: null, expiresAt: 0, starting: false })
 }
 
+/** Cloud ended the sign-in the app had; the Machines page says so. */
+export function cloudLoginEnded() {
+  if (!state.challenge && !state.starting) set({ error: 'Nubols Cloud logged this machine out. Log in again to use it, and to find this machine from your other devices.' })
+}
+
 /** Starts a sign-in, replacing any code already shown. */
 export async function beginCloudLogin(): Promise<CloudChallenge | null> {
   cancelPendingCloudLogin()

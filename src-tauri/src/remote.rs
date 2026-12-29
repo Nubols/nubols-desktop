@@ -468,6 +468,42 @@ pub async fn cloud_account(app: tauri::AppHandle) -> Result<Option<CloudAccount>
     Ok(response.json().await.ok())
 }
 
+/// Whether Cloud has ended this app's sign-in, such as by its owner removing
+/// this computer from their account. The app then forgets it. No answer, or any
+/// other one, says nothing about the sign-in.
+#[tauri::command]
+pub async fn cloud_ended(app: tauri::AppHandle, state: State<'_, Connections>, id: String) -> Result<bool, String> {
+    let Some(saved) = load_cloud(&app).await else {
+        return Ok(false);
+    };
+    let origin = cloud_origin()?;
+    if saved.origin != origin {
+        return Ok(false);
+    }
+    let response = build_http_client()?
+        .get(format!("{origin}/api/workspaces/device/account"))
+        .bearer_auth(&saved.token)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| "Nubols Cloud did not answer.".to_string())?;
+    if response.status().as_u16() != 401 {
+        return Ok(false);
+    }
+    // A new sign-in made meanwhile, here or in the terminal, is not this one.
+    if load_cloud(&app).await.is_some_and(|now| now.token != saved.token) {
+        return Ok(false);
+    }
+    clear_cloud(&app).await;
+    if let Ok(mut inner) = state.0.lock() {
+        if inner.cloud_id.as_deref() == Some(id.as_str()) {
+            inner.cloud_id = None;
+        }
+    }
+    let _ = state.disconnect(&id);
+    Ok(true)
+}
+
 fn clear_cloud_login(state: &Connections, login_id: &str) {
     if let Ok(mut inner) = state.0.lock() {
         if inner.cloud.as_ref().is_some_and(|item| item.id == login_id) {

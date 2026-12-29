@@ -116,6 +116,11 @@ export async function cloudAccount(): Promise<CloudAccount | null> {
   return await invoke<CloudAccount | null>('cloud_account').catch(() => null)
 }
 
+/** Whether Cloud has ended this sign-in, which the app then forgets. Not known without an answer. */
+export async function cloudEnded(id: string): Promise<boolean> {
+  return await invoke<boolean>('cloud_ended', { id }).catch(() => false)
+}
+
 const openKey = 'nubols.desktop.connections.open.v1'
 
 /** Names of the saved SSH connections open at quit; the app reopens them. */
