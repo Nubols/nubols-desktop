@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ILinkHandler } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { Plus } from 'lucide-react'
@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@nebul
 import { connectAgentTerminal, openRuntimeShell, type AgentTerminalConnection, type AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createTerminalResizeQueue } from './terminalResizeQueue'
 import { terminalTheme } from './terminalTheme'
+import { openUrl } from '@tauri-apps/plugin-opener'
 
 interface Output { data: number[]; exited: boolean; exit_code?: number | null; reason?: string | null }
 
@@ -20,6 +21,13 @@ type TerminalTab = { id: string; label: string; agent?: { chat: string; name: st
 // The packaged UI of 0.3.3 takes no options yet; the next one does.
 const openRuntimeShellWith = openRuntimeShell as (rows: number, columns: number, options?: { cwd?: string; securityMode?: 'full' })
   => ReturnType<typeof openRuntimeShell>
+
+/** Opens a link a program prints in the browser. Pointing at it shows the real address, since its text can say anything. */
+const linksOf = (host: HTMLElement): ILinkHandler => ({
+  activate: (_event, url) => { void openUrl(url).catch(() => {}) },
+  hover: (_event, url) => { host.title = url },
+  leave: () => { host.title = '' },
+})
 
 const onWindows = navigator.userAgent.includes('Windows')
 
@@ -122,7 +130,7 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
     setStatus('')
     setReady(false)
     const terminal = new Terminal({
-      fontSize: 12, fontFamily: 'monospace', cursorBlink: true,
+      fontSize: 12, fontFamily: 'monospace', cursorBlink: true, linkHandler: linksOf(host.current),
       // The Windows host runs wsl.exe through ConPTY, not a Linux PTY.
       windowsPty: onWindows ? { backend: 'conpty' } : undefined,
       scrollback: 2000, theme: terminalTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'),
@@ -330,7 +338,7 @@ function TerminalSession({ active, open, label, onOutput, onExit, onRestart }: {
     if (!host.current) return
     let disposed = false
     const terminal = new Terminal({
-      fontSize: 12, fontFamily: 'monospace', scrollback: 5000,
+      fontSize: 12, fontFamily: 'monospace', scrollback: 5000, linkHandler: linksOf(host.current),
       // A background command writes bare newlines (no terminal adds the \r).
       convertEol: true, disableStdin: true, cursorInactiveStyle: 'none',
       theme: terminalTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'),

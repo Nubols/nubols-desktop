@@ -7,6 +7,17 @@ test('only official Claude authorization URLs can launch a browser', () => {
     expect(claudeAuthorizationUrl(url)).toBeNull()
 })
 
+test('a clickable link, as Claude Code prints it, is read once and whole', () => {
+  const link = 'https://claude.ai/oauth/authorize?z-fixture_1'
+  for (const end of ['\x07', '\x1b\\']) {
+    const links: string[] = []
+    const read = createClaudeLinkReader(url => links.push(url))
+    const printed = `visit:\r\n\x1b]8;;${link}${end}\x1b[94m${link}\x1b[39m\x1b]8;;${end}\r\nPaste code here if prompted > `
+    for (const part of [printed.slice(0, 40), printed.slice(40)]) read(new TextEncoder().encode(part))
+    expect(links).toEqual([link])
+  }
+})
+
 test('split ANSI output yields one complete URL, with no transcript storage', () => {
   const links: string[] = []
   const read = createClaudeLinkReader(url => links.push(url))

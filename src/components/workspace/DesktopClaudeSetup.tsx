@@ -65,9 +65,15 @@ function RuntimeLoginTerminal({ route, label, onOutput, onExit }: {
 function RuntimeCliSetup({ route, label, action, onExit }: ClaudeSetupProps & { route: '/auth/claude' | '/auth/antigravity'; label: string }) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const copy = (link: string) => {
+    void navigator.clipboard.writeText(link).then(() => {
+      setError(''); setCopied(true); setTimeout(() => setCopied(false), 1500)
+    }, () => setError('Could not copy the link. Select it in the terminal below, then right-click to copy it.'))
+  }
   const open = useCallback(async (link: string) => {
     try { await openUrl(link); setError('') }
-    catch { setError('Could not open the browser. Copy the sign-in URL from the terminal below.') }
+    catch { setError('Could not open the browser. Copy the link and open it yourself.') }
   }, [])
   const output = useMemo(() => createClaudeLinkReader((link, first) => {
     if (action !== 'login') return
@@ -75,12 +81,15 @@ function RuntimeCliSetup({ route, label, action, onExit }: ClaudeSetupProps & { 
     if (first) void open(link)
   }), [action, open])
   return <div className="flex min-w-0 flex-col">
-    {action === 'login' && <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 text-xs text-[var(--color-text-muted)]">
-      <p>Finish in your browser. If it does not open, copy the sign-in URL below. Paste a code here if requested.</p>
-      {url && <Button type="button" variant="secondary" className="h-8" onClick={() => { void open(url) }}>Open sign-in</Button>}
+    {action === 'login' && <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[var(--color-border-subtle)] px-3 py-2">
+      <p className="min-w-0 flex-1 basis-64 text-ui-sm text-[var(--color-text-muted)]">Finish in your browser. If it gives you a code, paste it below.</p>
+      {url && <div className="flex shrink-0 items-center gap-2">
+        <Button variant="secondary" size="small" onClick={() => copy(url)}>{copied ? 'Copied' : 'Copy link'}</Button>
+        <Button variant="primary" size="small" onClick={() => { void open(url) }}>Open sign-in</Button>
+      </div>}
     </div>}
-    {error && <p role="alert" className="px-3 pt-2 text-xs text-[var(--color-status-danger)]">{error}</p>}
-    <div className="h-72 min-w-0">
+    {error && <p role="alert" className="border-b border-[var(--color-border-subtle)] px-3 py-2 text-ui-sm text-[var(--color-status-danger)]">{error}</p>}
+    <div className="h-72 min-w-0 bg-[var(--color-surface-sidebar)] px-1">
       {action === 'login'
         ? <RuntimeLoginTerminal route={route} label={label} onOutput={output} onExit={onExit} />
         : <DesktopTerminalSession active setupAction={action} onOutput={output} onExit={onExit} />}
