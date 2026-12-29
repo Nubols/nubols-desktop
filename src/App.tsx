@@ -63,6 +63,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   // Until the runtimes open at the last quit are back, their list is not rewritten.
   const [restored, setRestored] = useState<{ unreachable: string[] } | null>(desktop ? null : { unreachable: [] })
   const [selectedChat, setSelectedChat] = useState<string | null>(null)
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   const [settingsRequest, setSettingsRequest] = useState<{ section: string } | null>(null)
   const chrome = desktopWindowChrome()
   const windowsWsl = desktop && !remote && navigator.userAgent.includes('Windows')
@@ -153,7 +154,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     await retryRuntime()
   }, [retryRuntime, setEnvironmentOpen, setRuntimeError, setDesktopTransport])
 
-  const switchRuntime = useCallback((next: Remote | null, chat: string | null = null) => {
+  const switchRuntime = useCallback((next: Remote | null, chat: string | null = null, folder: string | null = null) => {
     setRuntimeError(undefined)
     setRuntimeState('checking')
     setWorkspaceTools(null)
@@ -164,6 +165,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     configureHost(next ? JSON.stringify([next.address, next.workspace]) : null)
     if (next) setConnected(items => items.some(item => item.id === next.id) ? items : [...items, next])
     setSelectedChat(chat)
+    setSelectedFolder(folder)
     setRemote(next)
   }, [setWorkspaceTools, setEnvironmentOpen])
 
@@ -259,6 +261,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             phoneAccount={phoneAccount}
             onCloudLogin={desktop && !cloudId ? logIntoCloud : undefined}
             initialChat={selectedChat}
+            initialFolder={selectedFolder}
             runtimeDirectory={desktop ? {
               id: remote ? runtimeKey(remote) : 'local',
               label: remote?.name ?? 'Local',
@@ -271,6 +274,11 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
                 if (id === 'local') return switchRuntime(null)
                 const owner = connected.find(item => runtimeKey(item) === id)
                 if (owner) switchRuntime(owner)
+              },
+              startIn: (id, folder) => {
+                if (id === 'local') return switchRuntime(null, null, folder)
+                const owner = connected.find(item => runtimeKey(item) === id)
+                if (owner) switchRuntime(owner, null, folder)
               },
               peers: runtimes.filter(item => item.id !== (remote ? runtimeKey(remote) : 'local')),
               open: (id, chat) => {
