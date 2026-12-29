@@ -19,7 +19,7 @@ import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
 import { createDeferredRuntimeTransport, createLocalRuntimeTransport, type RuntimeTransport } from '@nebula/runtime-ui/transport'
 import type { RuntimeWorkspaceProps } from '@nebula/runtime-ui'
-import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server } from 'lucide-react'
+import { Terminal as TerminalIcon, LayoutDashboard, RefreshCw, Monitor, Server, Laptop, Cloud } from 'lucide-react'
 import { configureDesktopRuntime } from './runtime/desktopRuntime'
 
 const WorkspaceApp = lazy(() => import('@nebula/runtime-ui').then(module => ({ default: module.RuntimeWorkspace })))
@@ -52,6 +52,9 @@ interface AppProps {
   >
 }
 
+/** As in Settings, Machines. */
+const remoteIcon = (item: Remote) => item.address === cloudName ? <Cloud /> : <Server />
+
 export default function App({ transport: suppliedTransport, workspaceProps, startupError }: AppProps) {
   const desktop = isTauri() || '__TAURI_INTERNALS__' in globalThis
   const [remote, setRemote] = useState<Remote | null>(null)
@@ -82,8 +85,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
     [desktopTransport, suppliedTransport],
   )
   const runtimes = useMemo(() => [
-    ...(desktopTransport || suppliedTransport ? [{ id: 'local', label: 'Local', transport: localTransport }] : []),
-    ...connected.map(item => ({ id: runtimeKey(item), label: item.name, transport: remoteTransport(item.id) })),
+    ...(desktopTransport || suppliedTransport ? [{ id: 'local', label: 'Local', icon: <Laptop />, transport: localTransport }] : []),
+    ...connected.map(item => ({ id: runtimeKey(item), label: item.name, icon: remoteIcon(item), transport: remoteTransport(item.id) })),
   ], [connected, desktopTransport, suppliedTransport, localTransport])
   const transport = useMemo(() => remote ? remoteTransport(remote.id) : localTransport, [remote, localTransport])
   // The workspace mounts at once on a transport that waits for the runtime,
@@ -249,6 +252,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             runtimeDirectory={desktop ? {
               id: remote ? runtimeKey(remote) : 'local',
               label: remote?.name ?? 'Local',
+              icon: remote ? remoteIcon(remote) : <Laptop />,
               // Fixed order: switching runtime does not move them in the sidebar.
               order: runtimes.map(item => item.id),
               manage: () => setSettingsRequest({ section: 'machines' }),

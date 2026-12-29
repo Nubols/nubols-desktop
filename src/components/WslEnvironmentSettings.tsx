@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Button, ContextSelect, Field, Input } from '@nebula/runtime-ui'
+import { Button, ContextSelect, FormMessage, Input, SettingsPage, SettingsRow, SettingsRows } from '@nebula/runtime-ui'
 import { environmentChoice, sameWslEnvironment, type WslEnvironmentStatus } from '../wslEnvironment'
 
 /** Windows host UI only; shared by first launch and the host's Settings section. */
@@ -40,42 +40,38 @@ export function WslEnvironmentSettings({ onApplied, onClose }: {
     } catch (failure) { setError(String(failure)); setConfirming(false) }
     finally { setBusy(false) }
   }
-  return <section aria-labelledby="wsl-environment-title" className="mx-auto w-full max-w-3xl space-y-4 text-[13px] text-[var(--color-text-primary)]">
-    <div>
-      <h2 id="wsl-environment-title" className="text-[15px] font-semibold">Linux environment</h2>
-      <p className="mt-1 text-[12px] leading-5 text-[var(--color-text-muted)]">Choose where Nubols runs on Windows. Only the managed WSL environment is tested and supported.</p>
-    </div>
-    {status && <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
-      <Field label="Environment">
-        <ContextSelect value={mode} ariaLabel="Linux environment" side="bottom"
-          options={[{ value: 'managed', label: 'Managed by Nubols — recommended' }, { value: 'existing', label: 'Existing WSL distribution — unsupported' }]}
-          onChange={value => { setMode(value); setConfirming(false) }} contentWidth="w-80" />
-      </Field>
-      <p className="text-[12px] leading-5 text-[var(--color-text-muted)]">
-        {mode === 'managed'
-          ? 'Nubols prepares and maintains its own WSL 2 distribution. Your workspace and managed Claude installation stay outside its virtual disk.'
-          : 'Use your own Linux tools, home directory and provider sign-ins. Compatibility is not guaranteed. Nubols checks basic requirements and never replaces or unregisters this distribution.'}
-      </p>
+  const muted = 'mobile-secondary text-ui-sm leading-5 text-[var(--color-text-muted)]'
+  return <SettingsPage title="Linux environment" description="Where Nubols runs on Windows. Only the environment managed by Nubols is tested and supported.">
+    {status && <fieldset disabled={busy} className="min-w-0 disabled:opacity-60"><SettingsRows>
+      <SettingsRow label="Environment" description={mode === 'managed'
+        ? 'Nubols prepares and maintains its own WSL 2 distribution. Your workspace and managed Claude installation stay outside its virtual disk.'
+        : 'Use your own Linux tools, home directory and provider sign-ins. Compatibility is not guaranteed. Nubols checks basic requirements and never replaces or unregisters this distribution.'}>
+        <div className="w-full sm:w-64"><ContextSelect value={mode} ariaLabel="Linux environment" side="bottom" contentWidth="w-64"
+          options={[{ value: 'managed', label: 'Managed by Nubols' }, { value: 'existing', label: 'Existing WSL distribution' }]}
+          onChange={value => { setMode(value); setConfirming(false) }} /></div>
+      </SettingsRow>
       {mode === 'existing' && <>
-        {status.distributions.length ? <Field label="WSL distribution">
-          <ContextSelect value={distro} ariaLabel="WSL distribution" side="bottom" options={status.distributions.map(name => ({ value: name, label: name }))}
-            onChange={value => { setDistro(value); setConfirming(false) }} />
-        </Field> : <p role="status">No installed distributions found. Install a WSL 2 distribution or choose Managed by Nubols.</p>}
-        <Field label="Linux user" description="Leave blank to use this distribution’s default user. Existing tools and sign-ins belong to the selected Linux user.">
-          <Input value={user} autoComplete="off" placeholder="Default user" onChange={event => { setUser(event.target.value); setConfirming(false) }} />
-        </Field>
+        {status.distributions.length ? <SettingsRow label="WSL distribution">
+          <div className="w-full sm:w-64"><ContextSelect value={distro} ariaLabel="WSL distribution" side="bottom" contentWidth="w-64" options={status.distributions.map(name => ({ value: name, label: name }))}
+            onChange={value => { setDistro(value); setConfirming(false) }} /></div>
+        </SettingsRow> : <p role="status" className={`${muted} py-3.5`}>No installed distributions found. Install a WSL 2 distribution or choose Managed by Nubols.</p>}
+        <SettingsRow label="Linux user" htmlFor="wsl-user" description="Leave blank to use this distribution’s default user. Existing tools and sign-ins belong to the selected Linux user.">
+          <Input id="wsl-user" value={user} autoComplete="off" spellCheck={false} placeholder="Default user" className="sm:w-64" onChange={event => { setUser(event.target.value); setConfirming(false) }} />
+        </SettingsRow>
       </>}
-      <p className="text-[12px] leading-5 text-[var(--color-text-muted)]">The Windows workspace stays in place. Linux tools and Claude sign-ins can differ between environments. Credentials are not copied.</p>
-    </fieldset>}
-    {status?.warning && <p role="status" className="text-[12px] text-[var(--color-text-muted)]">{status.warning}</p>}
-    {error && <p role="alert" className="text-[12px] text-[var(--color-status-danger)]">{error}</p>}
-    {confirming && <p role="alert" className="text-[12px] leading-5">Switching stops the current Agent, running tasks, terminals and setup jobs. Your files remain. Continue?</p>}
-    <div className="flex flex-wrap gap-2">
-      {status ? <Button variant="primary" disabled={busy || Boolean(unchanged) || (mode === 'existing' && !distro)} onClick={() => { void apply() }}>
-        {busy ? 'Checking and switching…' : confirming ? 'Stop work and switch' : status.selection ? 'Apply environment' : 'Continue'}
-      </Button> : <Button variant="secondary" disabled={!error} onClick={() => setAttempt(value => value + 1)}>{error ? 'Retry' : 'Loading…'}</Button>}
-      {confirming && <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>}
-      {onClose && !confirming && <Button variant="secondary" disabled={busy} onClick={onClose}>Back</Button>}
+    </SettingsRows></fieldset>}
+    <div className="space-y-4">
+      <p className={muted}>The Windows workspace stays in place. Linux tools and Claude sign-ins can differ between environments. Credentials are not copied.</p>
+      {status?.warning && <FormMessage role="status">{status.warning}</FormMessage>}
+      {error && <FormMessage tone="danger" role="alert">{error}</FormMessage>}
+      {confirming && <FormMessage tone="warning" role="alert">Switching stops the current Agent, running tasks, terminals and setup jobs. Your files remain. Continue?</FormMessage>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {onClose && !confirming && <Button size="small" variant="secondary" disabled={busy} onClick={onClose}>Back</Button>}
+        {confirming && <Button size="small" variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>}
+        {status ? <Button size="small" variant="primary" disabled={busy || Boolean(unchanged) || (mode === 'existing' && !distro)} onClick={() => { void apply() }}>
+          {busy ? 'Checking and switching…' : confirming ? 'Stop work and switch' : status.selection ? 'Apply' : 'Continue'}
+        </Button> : <Button size="small" variant="secondary" disabled={!error} onClick={() => setAttempt(value => value + 1)}>{error ? 'Retry' : 'Loading…'}</Button>}
+      </div>
     </div>
-  </section>
+  </SettingsPage>
 }

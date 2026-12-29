@@ -138,7 +138,7 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
         {mode === 'local' ? <>
           <p>This computer, shared with the terminal: <code>nubols</code> shows the same sessions and machines. Sessions, files and provider sign-ins stay here.</p>
           {current && <div className="flex justify-end">
-            <Button variant="primary" onClick={() => onSwitch(null)}>Use Local<ArrowRight size={14} /></Button>
+            <Button size="small" variant="primary" onClick={() => onSwitch(null)}>Use Local<ArrowRight size={14} /></Button>
           </div>}
         </> : mode === 'cloud' ? (cloudLive ? <>
           <p>You are logged in{cloudLive.workspace ? ` · ${cloudLive.workspace}` : ''}.</p>
@@ -156,38 +156,38 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
             ? `Waiting for approval (expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')})…`
             : 'This code has expired. Get a new one to log in.'}</FormMessage>
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={cancelPendingCloudLogin}>Cancel</Button>
-            <Button variant={remaining > 0 ? 'secondary' : 'primary'} disabled={cloud.starting} onClick={() => { void newCode() }}><RefreshCw size={13} />{cloud.starting ? 'Getting code…' : 'New code'}</Button>
-            {remaining > 0 && <Button variant="primary" onClick={() => { void openUrl(challenge.verificationUrl).catch(() => {}) }}>Open in browser<ExternalLink size={13} /></Button>}
+            <Button size="small" variant="secondary" onClick={cancelPendingCloudLogin}>Cancel</Button>
+            <Button size="small" variant={remaining > 0 ? 'secondary' : 'primary'} disabled={cloud.starting} onClick={() => { void newCode() }}><RefreshCw size={13} />{cloud.starting ? 'Getting code…' : 'New code'}</Button>
+            {remaining > 0 && <Button size="small" variant="primary" onClick={() => { void openUrl(challenge.verificationUrl).catch(() => {}) }}>Open in browser<ExternalLink size={13} /></Button>}
           </div>
         </> : <>
           <p>Log in to use your cloud workspace from here. Your browser opens, and you approve this app there with a one-time code.</p>
           {cloud.error && <FormMessage tone="danger" role="alert" className="break-words">{cloud.error}</FormMessage>}
           <div className="flex justify-end">
-            <Button variant="primary" disabled={cloud.starting} onClick={() => { void signInWithCloud() }}>{cloud.starting ? 'Starting…' : 'Log into Nubols Cloud'}<ArrowRight size={14} /></Button>
+            <Button size="small" variant="primary" disabled={cloud.starting} onClick={() => { void signInWithCloud() }}>{cloud.starting ? 'Starting…' : 'Log into Nubols Cloud'}<ArrowRight size={14} /></Button>
           </div>
         </>) : editingLive ? <>
           <p>Connected to {editingLive.address}{editingLive.workspace ? ` · ${editingLive.workspace}` : ''}.</p>
           {connectedActions(editingLive)}
         </> : <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit() }}>
           {!editing && <p>A computer or server you reach over SSH, or a Nubols server at an HTTPS address.</p>}
-          <Field label="Name" required>
+          <Field labels="plain" label="Name" required>
             <Input required value={entry.name} placeholder="Work" onChange={event => setEntry({ ...entry, name: event.target.value })} />
           </Field>
-          <Field label="Server" required>
+          <Field labels="plain" label="Server" required>
             <Input required autoCapitalize="none" spellCheck={false} value={entry.address} placeholder="user@server or https://host" onChange={event => { setToken(''); setEntry({ ...entry, address: event.target.value }) }} />
           </Field>
           {https
-            ? <Field label="Access token" required description="Asked each time you connect.">
+            ? <Field labels="plain" label="Access token" required description="Asked each time you connect.">
                 <Input type="password" autoComplete="off" required value={token} onChange={event => setToken(event.target.value)} />
               </Field>
-            : <Field label="Remote folder" description="SSH uses your trusted hosts and keys.">
+            : <Field labels="plain" label="Remote folder" description="SSH uses your trusted hosts and keys.">
                 <Input value={entry.workspace} placeholder="SSH login directory" onChange={event => setEntry({ ...entry, workspace: event.target.value })} />
               </Field>}
           {error && <FormMessage tone="danger" role="alert" className="break-words">{error}</FormMessage>}
           <div className="flex items-center gap-2">
-            {editing && <Button variant="ghost" onClick={() => { void forgetConnection(editing).then(reload, reason => setError(String(reason))); choose(empty) }}><Trash2 size={14} />Remove</Button>}
-            <Button type="submit" variant="primary" className="ml-auto">{busy ? 'Connecting…' : 'Save and connect'}<ArrowRight size={14} /></Button>
+            {editing && <Button size="small" variant="ghost" onClick={() => { void forgetConnection(editing).then(reload, reason => setError(String(reason))); choose(empty) }}><Trash2 size={14} />Remove</Button>}
+            <Button size="small" type="submit" variant="primary" className="ml-auto">{busy ? 'Connecting…' : 'Save and connect'}<ArrowRight size={14} /></Button>
           </div>
         </form>}
   </MachinesSettings>
@@ -196,14 +196,14 @@ export function Machines({ current, connected, disconnect, onSwitch, add, onOpen
     return <>
       {error && <FormMessage tone="danger" role="alert" className="break-words">{error}</FormMessage>}
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={() => {
+        <Button size="small" variant="secondary" onClick={() => {
           setBusy(true)
           setError('')
           void disconnect(item).catch(reason => setError(String(reason))).finally(() => setBusy(false))
         }}>{item.address === 'Nubols Cloud' ? <><LogOut size={13} />Log out</> : <><Unplug size={13} />Disconnect</>}</Button>
         {item.id === current?.id
           ? null
-          : <Button variant="primary" onClick={() => onSwitch(item)}>Use {item.name}<ArrowRight size={14} /></Button>}
+          : <Button size="small" variant="primary" onClick={() => onSwitch(item)}>Use {item.name}<ArrowRight size={14} /></Button>}
       </div>
     </>
   }
