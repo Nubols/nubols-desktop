@@ -6,7 +6,7 @@
         "title": "Nubols",
         "width": 1440,
         "height": 900,
-        "minWidth": 980,
+        "minWidth": 656,
         "minHeight": 640,
         "center": true,
         "decorations": true,

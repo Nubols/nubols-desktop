@@ -9,6 +9,7 @@
     "clipboard-manager:allow-read-text",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }, { "url": "http://*" }] },
     "core:webview:allow-set-webview-zoom",
+    "core:window:allow-set-min-size",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
