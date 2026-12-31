@@ -5,6 +5,11 @@ test('managed and existing environments remain distinct', () => {
   expect(sameWslEnvironment({ mode: 'managed' }, { mode: 'existing', distro: 'Nubols', user: null })).toBe(false)
   expect(sameWslEnvironment(null, { mode: 'managed' })).toBe(false)
 })
+test('Windows itself is a choice of its own, without a distribution', () => {
+  expect(environmentChoice('windows', 'Ubuntu', 'jorge')).toEqual({ mode: 'windows' })
+  expect(sameWslEnvironment({ mode: 'windows' }, { mode: 'windows' })).toBe(true)
+  expect(sameWslEnvironment({ mode: 'existing', distro: 'Ubuntu', user: null }, { mode: 'windows' })).toBe(false)
+})
 test('switching distro or Linux user requires applying a different preference', () => {
   const current = { mode: 'existing' as const, distro: 'Ubuntu', user: 'jorge' }
   expect(sameWslEnvironment(current, environmentChoice('existing', 'Ubuntu', 'jorge'))).toBe(true)

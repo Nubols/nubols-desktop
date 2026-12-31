@@ -49,12 +49,13 @@ jobs:
           GH_TOKEN: ${{ secrets.NUBOLS_RELEASE_READ_TOKEN || github.token }}
         run: |
           version=$(jq -r .agentVersion release/runtime.json)
-          gh release download "v$version" --repo "$AGENT_REPOSITORY" --dir agent --pattern 'nubols-*.tar.gz' --pattern SHA256SUMS
+          gh release download "v$version" --repo "$AGENT_REPOSITORY" --dir agent --pattern 'nubols-*.tar.gz' --pattern 'nubols-windows-x86_64.zip' --pattern SHA256SUMS
           (cd agent && sha256sum --check SHA256SUMS)
           mkdir runtime
           tar -xzf agent/nubols-linux-x86_64.tar.gz -C runtime nubols
+          unzip -j agent/nubols-windows-x86_64.zip nubols.exe -d runtime
           runtime/nubols --version > runtime/runtime-version.json
-          bun scripts/verify-release.ts runtime/runtime-version.json runtime/nubols
+          bun scripts/verify-release.ts runtime/runtime-version.json runtime/nubols runtime/nubols.exe
       - name: Build the WSL image
         run: sh scripts/build-wsl-image.sh
       - uses: actions/upload-artifact@v4

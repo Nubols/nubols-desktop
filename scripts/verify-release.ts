@@ -17,4 +17,8 @@ if (Bun.argv[3]) {
   const runtimeHash = createHash('sha256').update(readFileSync(resolve(Bun.argv[3]))).digest('hex')
   if (runtimeHash !== pin.runtimeSha256) throw new Error('Pinned runtime artifact integrity mismatch')
 }
+if (Bun.argv[4]) {
+  const windowsHash = createHash('sha256').update(readFileSync(resolve(Bun.argv[4]))).digest('hex')
+  if (windowsHash !== pin.windowsRuntimeSha256) throw new Error('Pinned Windows runtime artifact integrity mismatch')
+}
 console.log(`Verified desktop release: UI ${pin.uiVersion}, agent ${pin.agentRevision}`)

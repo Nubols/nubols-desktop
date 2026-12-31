@@ -1,7 +1,7 @@
 # Run in Windows PowerShell (or invoked automatically from scripts/preview-staging.sh on WSL).
 # Incrementally stages canonical WSL checkouts into a persistent cache so
 # node_modules and Cargo incremental artifacts stay warm, then opens the REAL
-# native Windows Tauri Desktop window (WebView2 + ConPTY/WSL terminal) backed
+# native Windows Tauri Desktop window (WebView2 + ConPTY terminal) backed
 # by the staging nubols-frontend UI and staging nubols-agent runtime.
 [CmdletBinding()]
 param(
@@ -37,6 +37,13 @@ if ($RebuildRuntime -or $LASTEXITCODE -ne 0) {
     Write-Output "Building staging runtime in WSL ($AgentRepo)..."
     & wsl.exe -d $Distro -- make -C $AgentRepo -j2 nubols
     if ($LASTEXITCODE -ne 0) { throw 'Agent build failed.' }
+}
+# The runtime for running without WSL.
+& wsl.exe -d $Distro -- test -x "$AgentRepo/nubols.exe"
+if ($RebuildRuntime -or $LASTEXITCODE -ne 0) {
+    Write-Output "Building the Windows runtime ($AgentRepo)..."
+    & wsl.exe -d $Distro -- bash "$AgentRepo/scripts/build-windows.sh"
+    if ($LASTEXITCODE -ne 0) { throw 'Windows Agent build failed.' }
 }
 
 function Sync-WslRepo {
@@ -87,6 +94,7 @@ New-Item -ItemType Directory -Path $agentStage -Force | Out-Null
 $agentSrc = "\\wsl.localhost\$Distro" + $AgentRepo.Replace('/', '\') + '\nubols'
 $agentDst = Join-Path $agentStage 'nubols'
 Copy-Item -LiteralPath $agentSrc -Destination $agentDst -Force
+Copy-Item -LiteralPath "$agentSrc.exe" -Destination "$agentDst.exe" -Force
 
 $desktopBranch = (& wsl.exe -d $Distro -- git -C $DesktopRepo rev-parse --abbrev-ref HEAD).Trim()
 $uiBranch = (& wsl.exe -d $Distro -- git -C $UiRepo rev-parse --abbrev-ref HEAD).Trim()
@@ -98,6 +106,7 @@ Write-Output "  Runtime: $agentDst ($agentBranch)"
 
 $env:NUBOLS_UI_SOURCE = $uiStage
 $env:NUBOLS_DESKTOP_RUNTIME = $agentDst
+$env:NUBOLS_DESKTOP_WINDOWS_RUNTIME = "$agentDst.exe"
 $env:CARGO_TARGET_DIR = [IO.Path]::GetFullPath($CargoCache)
 $env:CARGO_BUILD_JOBS = [string][Math]::Max(1, $Jobs)
 

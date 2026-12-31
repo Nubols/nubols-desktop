@@ -5,7 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Tunnel(Child);
+/// The connection the runtime lives on and, on Windows itself, the one that
+/// forwards its port.
+pub struct Tunnel(Child, Option<Child>);
 
 impl Drop for Tunnel {
     fn drop(&mut self) {
@@ -21,13 +23,35 @@ impl Drop for Tunnel {
             std::thread::sleep(Duration::from_millis(25));
         }
         let _ = self.0.wait();
+        if let Some(mut forward) = self.1.take() {
+            let _ = forward.kill();
+            let _ = forward.wait();
+        }
     }
 }
+
+/// Windows' own OpenSSH cannot share one connection between programs.
+fn separate_connections() -> bool {
+    #[cfg(windows)]
+    return super::wsl_environment::native();
+    #[cfg(unix)]
+    false
+}
+
+const OPTIONS: [&str; 12] = [
+    "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no",
+    "-o", "ForwardX11=no", "-o", "ConnectTimeout=12", "-o", "ServerAliveInterval=15",
+];
 
 fn ssh() -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        if separate_connections() {
+            let mut cmd = Command::new("ssh.exe");
+            cmd.creation_flags(super::CREATE_NO_WINDOW);
+            return cmd;
+        }
         let mut cmd = Command::new("wsl.exe");
         cmd.args(["--distribution", &super::wsl_setup::active_distro()]);
         if let Some(user) = super::wsl_setup::active_user() {
@@ -65,10 +89,16 @@ pub fn start(address: &str, workspace: &str) -> Result<(Tunnel, String, String, 
         return Err("Enter user@server and a valid remote folder.".into());
     }
     let control = format!("/tmp/nubols-{}", super::random_token());
-    let child=ssh().args(["-T","-M","-S",&control,"-o","ControlPersist=no","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ForwardAgent=no","-o","ForwardX11=no","-o","ConnectTimeout=12","-o","ServerAliveInterval=15","--",address,
+    let separate = separate_connections();
+    let mut session = ssh();
+    session.arg("-T").args(OPTIONS);
+    if !separate {
+        session.args(["-M", "-S", &control, "-o", "ControlPersist=no"]);
+    }
+    let child=session.args(["--",address,
         r#"PATH="$PATH:$HOME/.local/bin:$HOME/.nubols/bin"; export PATH; if command -v nubols >/dev/null; then exec nubols --ssh-runtime; else echo NUBOLS_MISSING; exit 127; fi"#])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"Cannot start OpenSSH.")?;
-    let mut tunnel = Tunnel(child);
+    let mut tunnel = Tunnel(child, None);
     let request = serde_json::json!({"api_version":"1","workspace":workspace});
     writeln!(tunnel.0.stdin.as_mut().unwrap(), "{request}")
         .map_err(|_| "SSH connection closed.")?;
@@ -101,6 +131,32 @@ pub fn start(address: &str, workspace: &str) -> Result<(Tunnel, String, String, 
         .ok_or("Missing SSH runtime token.")?;
     let port = super::runtime_endpoint::choose_port(0)?;
     let forward = format!("127.0.0.1:{port}:{socket}");
+    if separate {
+        let forwarding = ssh()
+            .args(["-N", "-T"])
+            .args(OPTIONS)
+            .args(["-o", "ExitOnForwardFailure=yes", "-L", &forward, "--", address])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Cannot start SSH forwarding.")?;
+        tunnel.1 = Some(forwarding);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !super::runtime_endpoint::api_ready(port, token) {
+            let ended = tunnel.1.as_mut().is_some_and(|child| !matches!(child.try_wait(), Ok(None)));
+            if ended || Instant::now() >= deadline {
+                return Err("The SSH server must support Unix socket forwarding.".into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        return Ok((
+            tunnel,
+            super::runtime_endpoint::origin(port),
+            token.into(),
+            info["workspace"].as_str().unwrap_or_default().into(),
+        ));
+    }
     let result = ssh()
         .args([
             "-S", &control, "-O", "forward", "-L", &forward, "--", address,

@@ -4,14 +4,21 @@ use base64::Engine;
 use std::path::Path;
 
 /// Opens the file manager with this file or folder selected. `path` is the
-/// runtime's: on Windows, a Linux path of the active WSL distribution.
+/// runtime's: a Linux path of the active distribution when it runs in WSL.
 #[tauri::command]
 pub async fn reveal_file(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            let target = super::wsl_paths::to_windows(&path, &super::wsl_setup::active_distro())?;
+            let target = if super::wsl_environment::native() {
+                if path.contains('"') {
+                    return Err("Windows cannot open that path.".into());
+                }
+                path.replace('/', "\\")
+            } else {
+                super::wsl_paths::to_windows(&path, &super::wsl_setup::active_distro())?
+            };
             if !std::path::Path::new(&target).exists() {
                 return Err(format!("{path} is not there any more."));
             }

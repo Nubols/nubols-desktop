@@ -22,6 +22,8 @@ if (!$visualStudio) { throw 'Visual Studio x64 C++ tools are required.' }
 if (!$SkipRuntimeBuild) {
     & wsl.exe -d $Distro -- make -C $AgentRepo -j2 nubols
     if ($LASTEXITCODE -ne 0) { throw 'Agent build failed.' }
+    & wsl.exe -d $Distro -- bash "$AgentRepo/scripts/build-windows.sh"
+    if ($LASTEXITCODE -ne 0) { throw 'Windows Agent build failed.' }
 }
 # Nubols' own WSL image (imported by the app on first launch and after updates).
 if (!$SkipWslImage) {
@@ -89,6 +91,8 @@ try {
     New-Item -ItemType Directory -Path $agentStage -Force | Out-Null
     $agentBinary = "\\wsl.localhost\$Distro" + $AgentRepo.Replace('/', '\') + '\nubols'
     Copy-Item -LiteralPath $agentBinary -Destination (Join-Path $agentStage 'nubols')
+    # For running without WSL.
+    Copy-Item -LiteralPath "$agentBinary.exe" -Destination (Join-Path $agentStage 'nubols.exe')
     $runtimeMetadata = & wsl.exe -d $Distro -- "$AgentRepo/nubols" --version
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect bundled runtime metadata.' }
     [IO.File]::WriteAllText((Join-Path $agentStage 'runtime-version.json'), ($runtimeMetadata -join "`n"), [Text.UTF8Encoding]::new($false))
@@ -128,7 +132,7 @@ if errorlevel 1 exit /b 1
 pushd "%NUBOLS_BUILD_SOURCE%"
 call "%NUBOLS_BUN%" install --frozen-lockfile
 if errorlevel 1 exit /b 2
-call "%NUBOLS_BUN%" scripts/verify-release.ts ../nubols-agent/runtime-version.json ../nubols-agent/nubols
+call "%NUBOLS_BUN%" scripts/verify-release.ts ../nubols-agent/runtime-version.json ../nubols-agent/nubols ../nubols-agent/nubols.exe
 if errorlevel 1 exit /b 4
 call "%NUBOLS_BUN%" run desktop:build
 if errorlevel 1 exit /b 3
@@ -146,12 +150,13 @@ popd
     New-Item -ItemType Directory -Path (Join-Path $portable 'runtime') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $release 'nubols-desktop.exe') -Destination (Join-Path $portable 'Nubols.exe')
     Copy-Item -LiteralPath (Join-Path $agentStage 'nubols') -Destination (Join-Path $portable 'runtime\nubols')
+    Copy-Item -LiteralPath (Join-Path $agentStage 'nubols.exe') -Destination (Join-Path $portable 'runtime\nubols.exe')
     New-Item -ItemType Directory -Path (Join-Path $portable 'runtime\notices') -Force | Out-Null
     Copy-Item -LiteralPath $notices -Destination (Join-Path $portable 'runtime\notices\nubols-agent') -Recurse
     $agentVersion = & wsl.exe -d $Distro -- "$AgentRepo/nubols" --version
     if ($LASTEXITCODE -ne 0) { throw 'Cannot record bundled runtime version.' }
     $agentVersion | Set-Content -LiteralPath (Join-Path $portable 'runtime-version.json') -Encoding UTF8
-    'Requires Windows x64, WebView2, and WSL Ubuntu with Linux runtime dependencies. Run Nubols.exe; all releases share %USERPROFILE%\NubolsWorkspace. Provider credentials and chats persist in its .nubols folder.' |
+    'Requires Windows x64 and WebView2. WSL is optional. Run Nubols.exe; all releases share %USERPROFILE%\NubolsWorkspace.' |
         Set-Content -LiteralPath (Join-Path $portable 'README.txt') -Encoding UTF8
     Compress-Archive -LiteralPath $portable -DestinationPath (Join-Path $output "Nubols-$version-windows-x64-portable.zip")
     Get-ChildItem -LiteralPath $output -File | ForEach-Object {

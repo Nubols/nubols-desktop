@@ -1,64 +1,65 @@
-# Choose the Windows Linux environment
+# Windows, with or without WSL
 
-This setting applies only to Windows Desktop. Linux and macOS run directly on
-the host and do not show it.
+This applies only to Windows Desktop. Linux and macOS run directly on the host.
 
-New installations ask for a Linux environment before starting the Agent.
-Existing managed installations keep their current environment. Change it in
-**Settings → General**, under **Linux environment**, or from the account menu.
+Nubols runs on Windows itself unless you choose WSL. Installations that already
+used WSL keep using it. Change it in **Settings → General**, under **Where
+Nubols runs**. The sidebar names the choice beside the computer: "Windows", or
+the distribution, such as "Ubuntu (WSL)".
 
-- **Managed by Nubols** is the recommended, tested environment. Nubols imports
-  its bundled WSL 2 image and may replace that managed distro during an update.
-- **Existing WSL distribution** is an advanced, unsupported environment.
-  Choose an installed distro and optionally a Linux username. Blank means the
-  distro's default user, not necessarily root. Compatibility is not guaranteed.
+- **Windows** needs no WSL. Commands and terminals use PowerShell, with your
+  Windows programs and sign-ins. Sandbox mode is not available there.
+- **WSL, managed by Nubols** imports a bundled WSL 2 image, which an update may
+  replace.
+- **WSL, your distribution** uses an installed distro and optionally a Linux
+  username. Blank means the distro's default user, not necessarily root.
+  Compatibility is not guaranteed.
 
-Before switching to an existing distro, Nubols checks WSL 2, the selected
-user's home, basic tools, Windows workspace access and whether the bundled
-Agent can start. Missing dependencies are reported, never installed
-automatically. Passing these checks does not qualify that environment.
+Before switching to your own distro, Nubols checks WSL 2, the selected user's
+home, basic tools, Windows workspace access and whether the bundled Agent can
+start. Missing dependencies are reported, never installed automatically.
 
 Applying a change asks for confirmation, stops the Agent and Desktop
-terminals/setup jobs, then reconnects using the chosen environment. It does
-not delete either distro or move Linux files. The Windows workspace is kept;
-Linux tools and Claude sign-ins may differ. Failed startup offers the
-environment selector so you can switch back.
+terminals/setup jobs, then reconnects. Windows and each distro keep their own
+sessions, settings and sign-ins: nothing is copied, moved or deleted, and
+switching back shows them again. If Nubols cannot start, its error screen offers
+the same choice.
 
-Managed Claude lives in Windows app-local storage and survives replacement
-of the managed distro. An existing distro instead uses the selected Linux
-user's Claude CLI and configuration; explicitly choosing Install Claude Code
-there installs into that user's home. No credentials are copied.
+Managed Claude lives in Windows app-local storage and survives replacement of
+the managed distro. Otherwise Nubols uses the Claude CLI of the selected Linux
+user, or of the Windows user. **Install Claude Code** installs it there.
 
-The preference is stored in Desktop's configuration directory as
-wsl-environment.json. An explicit saved choice takes precedence over the
-legacy NUBOLS_WSL_DISTRO override. Development builds without a bundled rootfs
-must select an existing distro; the Windows installer includes the managed
-image.
+The choice is stored in Desktop's configuration directory as
+wsl-environment.json, and takes precedence over NUBOLS_WSL_DISTRO.
+Development builds without a bundled rootfs cannot use the managed distro.
 
-Each distro has its own Linux virtual disk. Windows-mounted files are shared.
-Nubols never unregisters or replaces a user-owned distro, never compacts a
-user-owned virtual disk, and never changes Windows' default WSL distro.
+Nubols never unregisters or replaces a user-owned distro, never compacts its
+virtual disk, and never changes Windows' default WSL distro.
 
 ## Project folders
 
-The folder picker accepts Windows drive paths and WSL paths such as
-`\\wsl.localhost\Ubuntu\home\jorge\project`, including Windows' extended UNC form.
-A WSL folder must belong to the selected distro; Nubols reports a mismatch
-instead of silently looking up the same Linux path in another distro.
+On Windows, the folder picker takes any Windows folder. Folders inside WSL are
+refused with the name of the distribution to choose, because every file would be
+read through a slow network share.
 
-The session project is independent of the Windows directory used to store
-Nubols' chats and settings. File tools and Claude's subprocess use the session
-project; selecting a project does not move the app's session storage.
+In WSL, it accepts Windows drive paths and WSL paths such as
+`\\wsl.localhost\Ubuntu\home\jorge\project`. A WSL folder must belong to the
+selected distro.
+
+## Remote servers
+
+SSH servers use the OpenSSH client, keys and known hosts of the side Nubols runs
+on. Windows' client cannot share one connection, so Nubols opens a second one to
+forward the runtime's port.
 
 ## Runtime executable cache
 
-Windows startup reads the bundled Agent and stages a verified copy under the
-selected Linux user's ~/.cache/nubols-desktop/runtimes/<sha256>/nubols.
-Validation and normal launches execute that Linux copy. Reusing the installer
-path directly can hit stale executable mappings in WSL after an in-place Windows
-installer update, even when its file checksum is correct.
+The bundled Agent runs from a verified copy, since an update can replace the
+installed file while the old Agent still runs:
 
-Each runtime hash gets its own directory; changing the bundled version does not
-overwrite a running executable. Existing cached copies are verified and repaired
-if their contents differ. This cache contains only the executable, not chats,
-credentials or project files. The workspace remains where it was configured.
+- Windows: `%LOCALAPPDATA%\<app>\runtimes\<hash>\nubols.exe`. Copies of other
+  versions are removed once nothing runs them.
+- WSL: `~/.cache/nubols-desktop/runtimes/<sha256>/nubols` of the selected user.
+
+Copies that differ from the bundled file are repaired. The cache holds only the
+executable, not chats, credentials or project files.

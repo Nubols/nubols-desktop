@@ -15,8 +15,8 @@ selecting a session switches to its machine.
   in your browser. You stay logged in until you choose **Log out**, which also
   takes this computer off your account.
 - **SSH:** enter `user@server` and an optional remote folder. First verify
-  the host with OpenSSH and set up key-based login. Windows uses the selected
-  WSL environment. The server needs a build of Nubols with SSH support.
+  the host with OpenSSH and set up key-based login. Windows uses the
+  OpenSSH client of the side Nubols runs on: Windows or WSL. The server needs a build of Nubols with SSH support.
 - **HTTPS:** enter `https://host` and its access token. The endpoint must
   support streaming. Desktop asks for the token each time.
 
@@ -32,7 +32,8 @@ Allow and remove them in **Settings → Remote controls**; see
 
 Download the latest version from [GitHub Releases](https://github.com/Nubols/nubols-desktop/releases/latest).
 
-- **Windows x64:** run the installer. Nubols runs its Agent in WSL 2.
+- **Windows x64:** run the installer. WSL is optional:
+  [choose where Nubols runs](docs/windows-wsl.md).
 - **Linux x86_64:** use the AppImage or Debian package.
 - **macOS:** experimental source builds only; no qualified download yet.
 

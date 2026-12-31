@@ -21,11 +21,12 @@ releases use the [Linux pipeline](linux-pipeline.md).
 
 ## Windows and WSL 2
 
-The native window runs on Windows; the Agent runs inside WSL 2. Release bundles
-can include a minimal Ubuntu image that the app imports as its own `Nubols`
-distribution. Existing distributions it did not create are left alone. Without
-a bundled image, development defaults to `Ubuntu`; `NUBOLS_WSL_DISTRO` selects
-another distribution.
+The Agent runs on Windows itself or, if chosen, inside WSL 2; see
+[Windows, with or without WSL](windows-wsl.md). Release bundles include both
+Agents (`nubols.exe` comes from `scripts/build-windows.sh` in the Agent) and can
+include a minimal Ubuntu image that the app imports as its own `Nubols`
+distribution. Existing distributions it did not create are left alone. `NUBOLS_WSL_DISTRO`
+selects WSL and the distribution when nothing was chosen in the app.
 
 For a local Windows bundle, install Bun, Rust/MSVC and Visual Studio C++ tools
 on Windows, plus Docker and the Agent build dependencies in WSL. Run
@@ -69,7 +70,8 @@ before models are refreshed. Successful jobs retain their output and show Done;
 failed jobs retain their output and expose Retry. Process completion is watched
 independently of terminal EOF so Windows ConPTY cannot keep setup open.
 
-Windows uses Nubols' active WSL distribution. The CLI and its configuration
+On Windows itself, setup runs the official PowerShell installer and uses the
+Windows user's normal CLI. In the distribution Nubols manages, the CLI and its configuration
 live under the app's local data directory, `providers/claude/{home,config,bin}`,
 on the Windows filesystem, outside the disposable distro. A fixed wrapper
 sets HOME and CLAUDE_CONFIG_DIR consistently for both runtime calls and setup.
@@ -95,4 +97,4 @@ it does not download Claude, use provider credentials or invoke a model.
 Real installation and browser authentication must still be tested manually.
 
 Windows environment selection and its persistence rules are described in
-[Windows WSL environments](windows-wsl.md).
+[Windows, with or without WSL](windows-wsl.md).

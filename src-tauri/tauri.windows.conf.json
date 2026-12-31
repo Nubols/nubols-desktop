@@ -3,6 +3,7 @@
   "bundle": {
     "resources": {
       "../../nubols-agent/nubols": "runtime/nubols",
+      "../../nubols-agent/nubols.exe": "runtime/nubols.exe",
       "../release/wsl/nubols-rootfs.tar.gz": "wsl/nubols-rootfs.tar.gz",
       "../release/wsl/nubols-rootfs.version": "wsl/nubols-rootfs.version",
       "../../nubols-agent/notices/": "runtime/notices/nubols-agent/"

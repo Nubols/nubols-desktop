@@ -1,14 +1,16 @@
-//! Windows-only environment preference; never manages a user-owned distro.
+//! Where Nubols runs on Windows: natively, or inside a WSL distribution.
+//! Never manages a user-owned distro.
 #![cfg_attr(not(windows), allow(dead_code))]
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 #[cfg(windows)]
 use tauri::Manager;
 
-pub const SELECTION_REQUIRED: &str = "WSL_SELECTION_REQUIRED: ";
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Environment {
+    /// On Windows itself, without WSL.
+    Windows,
     Managed,
     Existing {
         distro: String,
@@ -31,6 +33,10 @@ pub fn user() -> Option<String> {
         _ => None,
     }
 }
+/// Nubols runs on Windows itself, so its paths are Windows paths.
+pub fn native() -> bool {
+    matches!(active(), Some(Environment::Windows))
+}
 pub fn managed() -> bool {
     matches!(active(), Some(Environment::Managed))
 }
@@ -38,7 +44,7 @@ pub fn distro() -> String {
     match active() {
         Some(Environment::Managed) => super::wsl_setup::DISTRO.into(),
         Some(Environment::Existing { distro, .. }) => distro,
-        None => std::env::var("NUBOLS_WSL_DISTRO")
+        _ => std::env::var("NUBOLS_WSL_DISTRO")
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Ubuntu".into()),
@@ -62,8 +68,21 @@ pub fn validate(environment: &Environment, distributions: &[String]) -> Result<(
     }
     Ok(())
 }
-pub fn first_selection(saved: Option<Environment>, existing_managed: bool) -> Option<Environment> {
-    saved.or_else(|| existing_managed.then_some(Environment::Managed))
+/// The saved choice; else what an earlier version already set up, or
+/// NUBOLS_WSL_DISTRO names; else Windows itself.
+pub fn first_selection(
+    saved: Option<Environment>,
+    existing_managed: bool,
+    named_distro: Option<String>,
+) -> Environment {
+    saved
+        .or_else(|| existing_managed.then_some(Environment::Managed))
+        .or_else(|| {
+            named_distro
+                .filter(|name| !name.trim().is_empty())
+                .map(|distro| Environment::Existing { distro, user: None })
+        })
+        .unwrap_or(Environment::Windows)
 }
 
 #[cfg(windows)]
@@ -80,7 +99,7 @@ pub mod windows {
             .map_err(|e| e.to_string())?
             .join("wsl-environment.json"))
     }
-    pub fn load(app: &tauri::AppHandle) -> Result<Option<Environment>, String> {
+    pub fn selection(app: &tauri::AppHandle) -> Result<Environment, String> {
         let saved = match fs::read(path(app)?) {
             Ok(bytes) => Some(
                 serde_json::from_slice(&bytes)
@@ -95,19 +114,10 @@ pub mod windows {
                 .join("Nubols/wsl/image-version")
                 .is_file()
         });
-        Ok(first_selection(saved, existing))
-    }
-    pub fn selection(app: &tauri::AppHandle) -> Result<Environment, String> {
-        if let Some(saved) = load(app)? {
-            return Ok(saved);
-        }
-        if let Ok(distro) = std::env::var("NUBOLS_WSL_DISTRO") {
-            if !distro.trim().is_empty() {
-                return Ok(Environment::Existing { distro, user: None });
-            }
-        }
-        Err(format!(
-            "{SELECTION_REQUIRED}Choose the Linux environment for Nubols."
+        Ok(first_selection(
+            saved,
+            existing,
+            std::env::var("NUBOLS_WSL_DISTRO").ok(),
         ))
     }
     pub fn distributions() -> Result<Vec<String>, String> {
@@ -181,7 +191,7 @@ test -d "$2" && test -w "$2" || { echo 'The Windows workspace is not writable fr
 
 #[derive(Serialize)]
 pub struct Status {
-    selection: Option<Environment>,
+    selection: Environment,
     distributions: Vec<String>,
     warning: Option<String>,
 }
@@ -190,11 +200,7 @@ pub async fn wsl_environment_status(app: tauri::AppHandle) -> Result<Status, Str
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || {
-            let selection = match windows::selection(&app) {
-                Ok(selected) => Some(selected),
-                Err(error) if error.starts_with(SELECTION_REQUIRED) => None,
-                Err(error) => return Err(error),
-            };
+            let selection = windows::selection(&app)?;
             let (distributions, warning) = match windows::distributions() {
                 Ok(names) => (names, None),
                 Err(e) => (vec![], Some(e)),
@@ -233,7 +239,7 @@ pub async fn wsl_environment_save(
             if let Some(runtime) = owned.take() {
                 runtime.release();
             }
-            *config = Err("Linux environment changed; reconnecting.".into());
+            *config = Err("Nubols now runs somewhere else; reconnecting.".into());
             Ok(())
         })
         .await
@@ -250,14 +256,21 @@ pub async fn wsl_environment_save(
 mod tests {
     use super::*;
     #[test]
-    fn preserves_existing_installations_but_prompts_new_users() {
-        assert_eq!(first_selection(None, false), None);
-        assert_eq!(first_selection(None, true), Some(Environment::Managed));
+    fn preserves_existing_installations_and_starts_new_ones_on_windows() {
+        assert_eq!(first_selection(None, false, None), Environment::Windows);
+        assert_eq!(first_selection(None, true, None), Environment::Managed);
+        assert_eq!(
+            first_selection(None, false, Some("Debian".into())),
+            Environment::Existing {
+                distro: "Debian".into(),
+                user: None
+            }
+        );
         let custom = Environment::Existing {
             distro: "Ubuntu".into(),
             user: Some("jorge".into()),
         };
-        assert_eq!(first_selection(Some(custom.clone()), true), Some(custom));
+        assert_eq!(first_selection(Some(custom.clone()), true, None), custom);
     }
     #[test]
     fn only_accepts_installed_distributions_and_safe_usernames() {
@@ -293,6 +306,7 @@ mod tests {
     #[test]
     fn round_trips_preferences_and_rejects_unknown_modes() {
         for environment in [
+            Environment::Windows,
             Environment::Managed,
             Environment::Existing {
                 distro: "Ubuntu".into(),

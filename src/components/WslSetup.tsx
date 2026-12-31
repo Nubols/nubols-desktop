@@ -10,7 +10,7 @@ import { WSL_MISSING_PREFIX } from '../wslStatus'
  * `wsl --install --no-distribution` (one administrator prompt); Nubols brings
  * its own Linux image and sets it up on the next start.
  */
-export function WslSetup({ error, onRetry }: { error: string; onRetry: () => void }) {
+export function WslSetup({ error, onRetry, onChoose }: { error: string; onRetry: () => void; onChoose: () => void }) {
   const [state, setState] = useState<'idle' | 'installing' | 'installed' | 'failed'>('idle')
   const [message, setMessage] = useState('')
   const install = async () => {
@@ -44,6 +44,7 @@ export function WslSetup({ error, onRetry }: { error: string; onRetry: () => voi
             <RefreshCw size={13} />
             Continue
           </Button>
+          <Button variant="secondary" onClick={onChoose} disabled={state === 'installing'}>Run without WSL</Button>
         </div>
       </div>
     </div>

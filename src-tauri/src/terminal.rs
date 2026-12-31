@@ -37,9 +37,27 @@ fn size(cols: u16, rows: u16) -> Result<PtySize, String> {
     Ok(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
 }
 
+/// PowerShell, the newer one when it is installed.
+#[cfg(windows)]
+fn windows_shell(workspace: &str) -> CommandBuilder {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let newer = std::env::split_paths(&path).any(|folder| folder.join("pwsh.exe").is_file());
+    let mut command = CommandBuilder::new(if newer { "pwsh.exe" } else { "powershell.exe" });
+    command.arg("-NoLogo");
+    command.cwd(workspace);
+    // Where the Claude Code installer puts it, without adding it to PATH itself.
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        let own = std::path::Path::new(&home).join(".local").join("bin");
+        if let Ok(joined) = std::env::join_paths(std::iter::once(own).chain(std::env::split_paths(&path))) {
+            command.env("PATH", joined);
+        }
+    }
+    command
+}
+
 fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output: Channel<Output>, action: Option<super::claude_setup::Action>) -> Result<String, String> {
     #[cfg(windows)]
-    let workspace = super::wsl_path(std::path::Path::new(&workspace))?;
+    let workspace = super::runtime_path(std::path::Path::new(&workspace))?;
     let state = app.state::<Terminals>();
     let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
     if sessions.len() >= 8 { return Err("At most eight desktop terminals can be open".into()); }
@@ -49,7 +67,9 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
     let id = super::random_token();
     let pair = native_pty_system().openpty(size(cols, rows)?).map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    let mut command = {
+    let mut command = if super::wsl_environment::native() {
+        windows_shell(&workspace)
+    } else {
         let mut command = CommandBuilder::new("wsl.exe");
         let claude = super::claude_setup::wrapper(&app)?;
         command.args(["--distribution", &super::wsl_setup::active_distro()]);
@@ -73,6 +93,8 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
     }
     command.env("TERM", "xterm-256color");
     let mut child = pair.slave.spawn_command(command).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if let Some(control) = &mut setup { control.process = child.process_id(); }
     let killer = child.clone_killer();
     // Prepare handles before publishing the session; failed setup must not
     // leave a live shell behind.
@@ -163,7 +185,7 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
 pub async fn terminal_workspace(state: tauri::State<'_, super::RuntimeState>) -> Result<String, String> {
     let workspace = state.config.lock().map_err(|e| e.to_string())?.clone()?.workspace;
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(move || super::wsl_path(std::path::Path::new(&workspace))).await.map_err(|e| e.to_string())?;
+    return tauri::async_runtime::spawn_blocking(move || super::runtime_path(std::path::Path::new(&workspace))).await.map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     Ok(workspace)
 }

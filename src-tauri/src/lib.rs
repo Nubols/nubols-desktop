@@ -18,6 +18,7 @@ mod wsl_setup;
 mod wsl_environment;
 mod wsl_paths;
 mod wsl_runtime;
+mod windows_runtime;
 mod updater;
 mod window_theme;
 
@@ -93,7 +94,7 @@ fn pick_project_directory(state: tauri::State<'_, RuntimeState>) -> Result<Optio
         .pick_folder();
     #[cfg(windows)]
     {
-        selected.map(|path| wsl_path(&path)).transpose()
+        selected.map(|path| runtime_path(&path)).transpose()
     }
     #[cfg(not(windows))]
     {
@@ -137,7 +138,7 @@ async fn pick_attachment_files() -> Result<Vec<LocalAttachment>, String> {
                 );
             }
             #[cfg(windows)]
-            let path = wsl_path(&file)?;
+            let path = runtime_path(&file)?;
             #[cfg(not(windows))]
             let path = file.to_string_lossy().into_owned();
             if path.contains(['\r', '\n']) {
@@ -163,6 +164,17 @@ async fn pick_attachment_files() -> Result<Vec<LocalAttachment>, String> {
     .map_err(|error| error.to_string())?
 }
 
+/// A Windows path as the running Nubols names it: the same path when it runs
+/// on Windows itself, a Linux one in WSL.
+#[cfg(windows)]
+fn runtime_path(path: &Path) -> Result<String, String> {
+    if !wsl_environment::native() {
+        return wsl_path(path);
+    }
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    wsl_paths::native(&resolved.to_string_lossy())
+}
+
 #[cfg(windows)]
 fn wsl_path(path: &Path) -> Result<String, String> {
     let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -170,7 +182,12 @@ fn wsl_path(path: &Path) -> Result<String, String> {
 }
 
 fn runtime_binary(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    if let Ok(configured) = std::env::var("NUBOLS_DESKTOP_RUNTIME") {
+    bundled_runtime(app, "NUBOLS_DESKTOP_RUNTIME", "nubols")
+}
+
+/// The bundled runtime `name`, or the one the variable `configured` names.
+fn bundled_runtime(app: &tauri::AppHandle, variable: &str, name: &str) -> Result<PathBuf, String> {
+    if let Ok(configured) = std::env::var(variable) {
         let path = PathBuf::from(configured);
         if path.is_file() {
             return Ok(path);
@@ -184,7 +201,7 @@ fn runtime_binary(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join("runtime")
-        .join("nubols");
+        .join(name);
     if adjacent.is_file() {
         return Ok(adjacent);
     }
@@ -194,7 +211,7 @@ fn runtime_binary(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .resource_dir()
         .map_err(|error| format!("cannot locate application resources: {error}"))?
         .join("runtime")
-        .join("nubols");
+        .join(name);
     if resource.is_file() {
         return Ok(resource);
     }
@@ -248,9 +265,21 @@ fn start_runtime(app: &tauri::AppHandle) -> (Result<RuntimeConfig, String>, Opti
 /// Development builds also answer the Vite page.
 const EXTRA_ORIGINS: &str = "http://127.0.0.1:5173";
 
-// Windows runs the agent inside WSL, as the user who runs the terminal there.
+// Windows runs the agent itself, or inside WSL as the user who runs the
+// terminal there.
 #[cfg(windows)]
 fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
+    if wsl_environment::windows::selection(app)? == wsl_environment::Environment::Windows {
+        let binary = windows_runtime::stage(app)?;
+        wsl_environment::activate(wsl_environment::Environment::Windows);
+        let mut command = Command::new(binary);
+        command
+            .arg("--local-runtime")
+            .env("NUBOLS_HTTP_ALLOWED_ORIGINS", EXTRA_ORIGINS)
+            .current_dir(app.path().home_dir().map_err(|error| error.to_string())?)
+            .creation_flags(CREATE_NO_WINDOW);
+        return Ok(command);
+    }
     let workspace_wsl = wsl_path(workspace)?;
     let old_state = format!("{}/.nubols", workspace_wsl.trim_end_matches('/'));
     // Imports or updates Nubols' own WSL distro on first launch and after app updates.

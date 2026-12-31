@@ -11,7 +11,6 @@ import { WslSetup } from './components/WslSetup'
 import { RemoteAccess } from './components/RemoteAccess'
 import { WslEnvironmentSettings } from './components/WslEnvironmentSettings'
 import { preloadWslEnvironment } from './runtime/wslEnvironmentStatus'
-import { WSL_SELECTION_REQUIRED } from './wslEnvironment'
 import { Button } from '@nebula/runtime-ui'
 import { UpdateNotice } from './components/UpdateNotice'
 import { UpdatesDialog } from './components/UpdatesPanel'
@@ -74,7 +73,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [settingsRequest, setSettingsRequest] = useState<{ section: string; machine?: string } | null>(null)
   const chrome = desktopWindowChrome()
   const windows = desktop && navigator.userAgent.includes('Windows')
-  const windowsWsl = windows && !remote
+  const localWindows = windows && !remote
   // Only while the runtime cannot start: Settings, which has the same form, needs it running.
   const [environmentOpen, setEnvironmentOpen] = useState(false)
   const [updatesOpen, setUpdatesOpen] = useState(false)
@@ -85,9 +84,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [backgroundVisible, setBackgroundVisible] = useState(true)
   const [dashboardOverShader, setDashboardOverShader] = useState(true)
   const [workspaceTools, setWorkspaceTools] = useState<{ open: boolean; toggle: () => void } | null>(null)
-  const needsEnvironment = windowsWsl && Boolean(runtimeError?.startsWith(WSL_SELECTION_REQUIRED))
   const availability = runtimeError ? 'unavailable' : runtimeState
-  const choosingEnvironment = windowsWsl && (needsEnvironment || (environmentOpen && availability === 'unavailable'))
+  const choosingEnvironment = localWindows && environmentOpen && availability === 'unavailable'
   // The tools panel belongs to the workspace, which is not there without a runtime.
   const shownTools = availability === 'unavailable' || choosingEnvironment ? null : workspaceTools
   const localTransport = useMemo(
@@ -296,7 +294,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
       )}
       {choosingEnvironment ? <div className="relative z-[2] flex h-[var(--runtime-viewport-height,100dvh)] items-center justify-center overflow-y-auto px-6 py-16">
         <div className="w-full max-w-lg rounded-[var(--radius-surface)] bg-[var(--color-surface-overlay)] p-5">
-          <WslEnvironmentSettings onApplied={environmentApplied} onClose={needsEnvironment ? undefined : () => setEnvironmentOpen(false)} />
+          <WslEnvironmentSettings onApplied={environmentApplied} onClose={() => setEnvironmentOpen(false)} />
         </div>
       </div> : availability !== 'unavailable' ? (
         <Suspense fallback={<div className="relative z-[2] h-[var(--runtime-viewport-height,100dvh)] w-full bg-transparent">
@@ -363,9 +361,9 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
         </Suspense>
       ) : (
         isWslMissing(runtimeError)
-          ? <WslSetup error={runtimeError ?? ''} onRetry={retryRuntime} />
+          ? <WslSetup error={runtimeError ?? ''} onRetry={retryRuntime} onChoose={() => setEnvironmentOpen(true)} />
           : <RuntimeUnavailable checking={false} onRetry={retryRuntime} error={runtimeError}
-              actions={windowsWsl ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Linux environment</Button> : undefined} />
+              actions={localWindows ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Where Nubols runs</Button> : undefined} />
       )}
     </div>
   )

@@ -1,4 +1,5 @@
-//! Fixed Claude CLI setup commands. Windows keeps tooling/auth outside its disposable WSL distro.
+//! Fixed Claude CLI setup commands. On Windows itself they run in PowerShell.
+//! For its own WSL distribution, Windows keeps tooling/auth outside its disposable WSL distro.
 use portable_pty::CommandBuilder;
 use serde::Deserialize;
 use std::{fs, path::PathBuf};
@@ -54,6 +55,22 @@ if ! test -x "$cli"; then printf 'Claude Code is not installed in this runtime.\
 exec "$cli" auth login
 "#;
 
+#[cfg_attr(not(windows), allow(dead_code))]
+const WINDOWS_INSTALL: &str = r#"$ErrorActionPreference = 'Stop'
+Write-Host 'Installing Claude Code from the official Anthropic installer...'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Invoke-RestMethod -UseBasicParsing https://claude.ai/install.ps1 | Invoke-Expression
+& (Join-Path $env:USERPROFILE '.local\bin\claude.exe') --version
+exit $LASTEXITCODE"#;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+const WINDOWS_LOGIN: &str = r#"$cli = $env:NUBOLS_CLAUDE_CODE
+if (!$cli) { $cli = (Get-Command claude.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+if (!$cli) { $cli = Join-Path $env:USERPROFILE '.local\bin\claude.exe' }
+if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { Write-Host 'Claude Code is not installed on Windows.'; exit 127 }
+& $cli auth login
+exit $LASTEXITCODE"#;
+
 pub fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let path = app
         .path()
@@ -81,6 +98,11 @@ pub struct Control {
     pub distro: String,
     #[cfg(windows)]
     pub user: Option<String>,
+    /// The setup program, set once it started.
+    #[cfg(windows)]
+    pub process: Option<u32>,
+    #[cfg(windows)]
+    pub native: bool,
 }
 impl Control {
     pub fn stop(&self) {
@@ -88,6 +110,15 @@ impl Control {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
+            if self.native {
+                if let Some(process) = self.process {
+                    let _ = std::process::Command::new("taskkill.exe")
+                        .args(["/T", "/F", "/PID", &process.to_string()])
+                        .creation_flags(super::CREATE_NO_WINDOW)
+                        .output();
+                }
+                return;
+            }
             let mut command = std::process::Command::new("wsl.exe");
             command.args(["--distribution", &self.distro]);
             if let Some(user) = &self.user { command.args(["--user", user]); }
@@ -127,6 +158,23 @@ pub fn command(
 ) -> Result<(CommandBuilder, Control), String> {
     let root = root(app)?;
     let pid = root.join(format!("setup-{id}.pid"));
+    #[cfg(windows)]
+    if super::wsl_environment::native() {
+        let mut cmd = CommandBuilder::new("powershell.exe");
+        cmd.args(["-NoLogo", "-NoProfile", "-Command", match action {
+            Action::Install => WINDOWS_INSTALL,
+            Action::Login => WINDOWS_LOGIN,
+        }]);
+        cmd.cwd(&root);
+        return Ok((cmd, Control {
+            pid_file: String::new(),
+            local_pid_file: pid,
+            distro: String::new(),
+            user: None,
+            process: None,
+            native: true,
+        }));
+    }
     #[cfg(windows)]
     let (directory, pid_file, managed) = (super::wsl_path(&root)?, super::wsl_path(&pid)?, if super::wsl_environment::managed() { "yes" } else { "no" });
     #[cfg(unix)]
@@ -189,6 +237,10 @@ pub fn command(
             distro: super::wsl_setup::active_distro(),
             #[cfg(windows)]
             user: super::wsl_setup::active_user(),
+            #[cfg(windows)]
+            process: None,
+            #[cfg(windows)]
+            native: false,
         },
     ))
 }
@@ -307,6 +359,8 @@ chmod 700 "$HOME/.local/bin/claude"
         assert!(serde_json::from_str::<Action>("\"rm -rf /\"").is_err());
         assert!(INSTALL.contains("https://claude.ai/install.sh"));
         assert!(LOGIN.contains("auth login"));
+        assert!(WINDOWS_INSTALL.contains("https://claude.ai/install.ps1"));
+        assert!(WINDOWS_LOGIN.contains("auth login"));
         assert!(WRAPPER.contains("CLAUDE_CONFIG_DIR"));
     }
 }

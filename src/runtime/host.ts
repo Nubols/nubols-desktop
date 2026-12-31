@@ -54,7 +54,7 @@ export function machinePreferences(remote: string | null): Pick<Storage, 'getIte
 
 const environmentLabel = (remote: string | null) => remote
   ? 'this remote environment'
-  : navigator.userAgent.includes('Windows') ? 'the selected WSL environment' : 'this computer'
+  : navigator.userAgent.includes('Windows') ? 'the environment where Nubols runs' : 'this computer'
 
 /** Provider sign-ins on a machine that is not the one in use. */
 export function machineProviderServices(remote: string | null, transport: RuntimeTransport) {

@@ -1,13 +1,15 @@
-export type WslEnvironment = { mode: 'managed' } | { mode: 'existing'; distro: string; user: string | null }
+/** Where Nubols runs on Windows: natively, in its own WSL distribution, or in one of the user's. */
+export type WslEnvironment = { mode: 'windows' } | { mode: 'managed' } | { mode: 'existing'; distro: string; user: string | null }
+export type WslMode = WslEnvironment['mode']
 export interface WslEnvironmentStatus {
-  selection: WslEnvironment | null
+  selection: WslEnvironment
   distributions: string[]
   warning: string | null
 }
-export const WSL_SELECTION_REQUIRED = 'WSL_SELECTION_REQUIRED: '
 export function sameWslEnvironment(a: WslEnvironment | null, b: WslEnvironment) {
-  return a?.mode === b.mode && (a.mode === 'managed' || b.mode === 'managed' || (a.distro === b.distro && (a.user ?? '') === (b.user ?? '')))
+  if (a?.mode !== 'existing' || b.mode !== 'existing') return a?.mode === b.mode
+  return a.distro === b.distro && (a.user ?? '') === (b.user ?? '')
 }
-export function environmentChoice(mode: 'managed' | 'existing', distro: string, user: string): WslEnvironment {
-  return mode === 'managed' ? { mode } : { mode, distro, user: user.trim() || null }
+export function environmentChoice(mode: WslMode, distro: string, user: string): WslEnvironment {
+  return mode === 'existing' ? { mode, distro, user: user.trim() || null } : { mode }
 }
