@@ -172,7 +172,7 @@ fn runtime_path(path: &Path) -> Result<String, String> {
         return wsl_path(path);
     }
     let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    wsl_paths::native(&resolved.to_string_lossy())
+    Ok(wsl_paths::native(&resolved.to_string_lossy()))
 }
 
 #[cfg(windows)]
@@ -276,6 +276,8 @@ fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, Str
         command
             .arg("--local-runtime")
             .env("NUBOLS_HTTP_ALLOWED_ORIGINS", EXTRA_ORIGINS)
+            // Sessions in WSL folders run in WSL, with the Linux runtime.
+            .envs(wsl_environment::windows::bridge(app))
             .current_dir(app.path().home_dir().map_err(|error| error.to_string())?)
             .creation_flags(CREATE_NO_WINDOW);
         return Ok(command);

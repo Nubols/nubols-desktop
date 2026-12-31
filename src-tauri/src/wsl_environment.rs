@@ -164,8 +164,47 @@ test -d "$2" && test -w "$2" || { echo 'The Windows workspace is not writable fr
         }
         Ok(())
     }
+    /// What the runtime on Windows needs for folders in WSL: the Linux runtime,
+    /// and the distribution used before, whose sessions stay listed.
+    pub fn bridge(app: &tauri::AppHandle) -> Vec<(&'static str, String)> {
+        let Ok(program) = super::super::runtime_binary(app) else {
+            return Vec::new();
+        };
+        let program = program.canonicalize().unwrap_or(program);
+        let mut out = vec![("NUBOLS_WSL_RUNTIME", super::super::wsl_paths::native(&program.to_string_lossy()))];
+        let previous = previous_path(app)
+            .ok()
+            .and_then(|path| fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice::<Environment>(&bytes).ok());
+        match previous {
+            Some(Environment::Existing { distro, user }) => {
+                out.push(("NUBOLS_WSL_DISTRO", distro));
+                out.extend(user.map(|user| ("NUBOLS_WSL_USER", user)));
+            }
+            Some(Environment::Managed) => {
+                let distro = super::super::wsl_setup::DISTRO;
+                out.push(("NUBOLS_WSL_DISTRO", distro.into()));
+                let claude = super::super::claude_setup::root(app)
+                    .and_then(|root| super::super::wsl_paths::translate(&root.join("bin/claude").to_string_lossy(), distro));
+                out.extend(claude.ok().map(|claude| ("NUBOLS_WSL_CLAUDE", claude)));
+            }
+            _ => {}
+        }
+        out
+    }
+    fn previous_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+        Ok(path(app)?.with_file_name("wsl-previous.json"))
+    }
     pub fn save(app: &tauri::AppHandle, environment: &Environment) -> Result<(), String> {
-        let path = path(app)?;
+        if *environment == Environment::Windows {
+            let before = selection(app)?;
+            if before != Environment::Windows {
+                write(&previous_path(app)?, &before)?;
+            }
+        }
+        write(&path(app)?, environment)
+    }
+    fn write(path: &std::path::Path, environment: &Environment) -> Result<(), String> {
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         // Atomic small preference update; credentials and workspace data are untouched.
         let temporary = path.with_extension(format!("{}.tmp", super::super::random_token()));

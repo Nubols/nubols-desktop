@@ -8,7 +8,9 @@ Nubols runs**. The sidebar names the choice beside the computer: "Windows", or
 the distribution, such as "Ubuntu (WSL)".
 
 - **Windows** needs no WSL. Commands and terminals use PowerShell, with your
-  Windows programs and sign-ins. Sandbox mode is not available there.
+  Windows programs and sign-ins. Sandbox mode is not available there. Where WSL
+  is installed, sessions in its folders run in WSL, in the same list; the folder
+  picker says which it will be.
 - **WSL, managed by Nubols** imports a bundled WSL 2 image, which an update may
   replace.
 - **WSL, your distribution** uses an installed distro and optionally a Linux
@@ -21,8 +23,8 @@ start. Missing dependencies are reported, never installed automatically.
 
 Applying a change asks for confirmation, stops the Agent and Desktop
 terminals/setup jobs, then reconnects. Windows and each distro keep their own
-sessions, settings and sign-ins: nothing is copied, moved or deleted, and
-switching back shows them again. If Nubols cannot start, its error screen offers
+settings and sign-ins: nothing is copied, moved or deleted. On Windows, the
+sessions of the distro used before stay listed. If Nubols cannot start, its error screen offers
 the same choice.
 
 Managed Claude lives in Windows app-local storage and survives replacement of
@@ -38,9 +40,8 @@ virtual disk, and never changes Windows' default WSL distro.
 
 ## Project folders
 
-On Windows, the folder picker takes any Windows folder. Folders inside WSL are
-refused with the name of the distribution to choose, because every file would be
-read through a slow network share.
+On Windows, the folder picker takes any folder. One inside WSL makes the session
+run in that distro, so its files are never read through the slow network share.
 
 In WSL, it accepts Windows drive paths and WSL paths such as
 `\\wsl.localhost\Ubuntu\home\jorge\project`. A WSL folder must belong to the

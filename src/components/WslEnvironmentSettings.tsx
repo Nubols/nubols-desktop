@@ -6,7 +6,7 @@ import { environmentChoice, sameWslEnvironment, type WslEnvironmentStatus, type 
 
 const existingOf = (status: WslEnvironmentStatus | null) => status?.selection.mode === 'existing' ? status.selection : null
 const DESCRIPTIONS: Record<WslMode, string> = {
-  windows: 'Commands run in PowerShell, with your Windows programs and sign-ins. Folders inside WSL need one of the WSL options, and Sandbox mode is not available.',
+  windows: 'Sessions in Windows folders run in PowerShell; those in WSL folders run in WSL. Both are in one list. Sandbox mode is not available on Windows itself.',
   managed: 'Nubols prepares and maintains its own WSL 2 distribution. Your workspace and managed Claude installation stay outside its virtual disk.',
   existing: 'Use your own Linux tools, home directory and provider sign-ins. Nubols checks basic requirements and never replaces or unregisters this distribution.',
 }
@@ -76,7 +76,7 @@ export function WslEnvironmentSettings({ onApplied, onClose, page = true }: {
       </>}
     </SettingsRows></fieldset>}
     <div className="space-y-4">
-      <p className={muted}>Windows and each WSL distribution keep their own sessions, settings and sign-ins. Nothing is copied or deleted when you switch.</p>
+      <p className={muted}>Windows and each WSL distribution keep their own settings and sign-ins. Nothing is copied or deleted when you switch.</p>
       {status?.warning && mode !== 'windows' && <FormMessage role="status">{status.warning}</FormMessage>}
       {error && <FormMessage tone="danger" role="alert">{error}</FormMessage>}
       {confirming && <FormMessage tone="warning" role="alert">Switching stops the current Agent, running tasks, terminals and setup jobs. Your files remain. Continue?</FormMessage>}

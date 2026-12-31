@@ -19,15 +19,11 @@ fn distro_path(path: &str) -> Option<(&str, &str)> {
         rest.split_once('/').unwrap_or((rest, ""))
     })
 }
-/// The path as Nubols on Windows itself names it. Folders of a distribution
-/// are refused: every file in them would be read through a slow network share.
+/// The path as Nubols on Windows itself names it. A session in a folder of a
+/// distribution runs there: the runtime sees to it.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn native(raw: &str) -> Result<String, String> {
-    let path = plain(raw);
-    if let Some((owner, _)) = distro_path(&path) {
-        return Err(format!("This folder is inside WSL ({owner}), but Nubols runs on Windows. To work there, choose {owner} in Settings → General, under Where Nubols runs."));
-    }
-    Ok(path.replace('/', "\\"))
+pub fn native(raw: &str) -> String {
+    plain(raw).replace('/', "\\")
 }
 pub fn translate(raw: &str, distro: &str) -> Result<String, String> {
     let normalized = plain(raw);
@@ -84,10 +80,10 @@ mod tests {
         assert!(to_windows("relative", "Ubuntu").is_err());
         assert!(to_windows("/home/a\" & calc", "Ubuntu").is_err() && to_windows("/home/a:b", "Ubuntu").is_err());
     }
-    #[test] fn windows_itself_uses_plain_paths_and_no_distro_folders() {
-        assert_eq!(native(r"\\?\C:\Users\Jorge\My Project").unwrap(), r"C:\Users\Jorge\My Project");
-        assert_eq!(native(r"\\?\UNC\server\share\a").unwrap(), r"\\server\share\a");
-        assert!(native(r"\\wsl.localhost\Ubuntu\home\jorge").unwrap_err().contains("Ubuntu"));
+    #[test] fn windows_itself_uses_plain_paths() {
+        assert_eq!(native(r"\\?\C:\Users\Jorge\My Project"), r"C:\Users\Jorge\My Project");
+        assert_eq!(native(r"\\?\UNC\server\share\a"), r"\\server\share\a");
+        assert_eq!(native(r"\\?\UNC\wsl.localhost\Ubuntu\home\jorge"), r"\\wsl.localhost\Ubuntu\home\jorge");
     }
     #[test] fn rejects_other_distros_instead_of_using_the_wrong_linux_files() {
         let error = translate(r"\\wsl.localhost\Ubuntu\home\jorge", "Nubols").unwrap_err();
