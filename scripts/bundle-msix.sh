@@ -24,8 +24,9 @@ if [[ -e "$app" ]]; then
   [[ -f "$app/AppxManifest.xml" ]] || { echo "$app is not an earlier package" >&2; exit 1; }
   rm -rf -- "$app"
 fi
-makeappx=$(ls -d "/mnt/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/makeappx.exe 2>/dev/null | sort -V | tail -1)
-[[ -n "$makeappx" ]] || { echo 'The Windows SDK (makeappx.exe) is needed.' >&2; exit 1; }
+sdk=$(ls -d "/mnt/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/makeappx.exe 2>/dev/null | sort -V | tail -1)
+sdk=${sdk%/makeappx.exe}
+[[ -n "$sdk" ]] || { echo 'The Windows SDK (makeappx.exe) is needed.' >&2; exit 1; }
 
 mkdir -p "$app/runtime/notices" "$app/Assets"
 cp "$exe" "$app/Nubols.exe"
@@ -33,15 +34,34 @@ cp "$agent/nubols" "$agent/nubols.exe" "$app/runtime/"
 cp -r "$agent/LICENSE" "$agent/THIRD_PARTY_NOTICES.md" "$agent/licenses" "$app/runtime/notices/"
 cp "$repo"/src-tauri/icons/{Square44x44Logo,Square71x71Logo,Square150x150Logo,StoreLogo}.png "$app/Assets/"
 python3 -I - "$repo" "$app/AppxManifest.xml" "$name" "${NUBOLS_MSIX_PUBLISHER:-CN=Nubols Trial}" "$title" "${NUBOLS_MSIX_PUBLISHER_TITLE:-Nubols}" <<'PY'
-import json, pathlib, sys
+import json, pathlib, sys, time
+from PIL import Image
 from xml.sax.saxutils import escape
 repo, target, name, publisher, title, publisher_title = sys.argv[1:]
-version = json.loads(pathlib.Path(repo, "src-tauri/tauri.conf.json").read_text())["version"].split("-")[0] + ".0"
+version = json.loads(pathlib.Path(repo, "src-tauri/tauri.conf.json").read_text())["version"].split("-")[0]
+# Windows keeps the installed files when the version is the same: a trial's grows
+# every ten minutes. The Store wants a 0 there.
+version += f".{int(time.time() - 1767225600) // 600}" if "trial" in title else ".0"
 text = pathlib.Path(repo, "packaging/msix/AppxManifest.xml").read_text()
 for key, value in {"NAME": name, "PUBLISHER": publisher, "VERSION": version, "TITLE": title, "PUBLISHER_TITLE": publisher_title}.items():
     text = text.replace(f"@{key}@", escape(value, {'"': "&quot;"}))
 pathlib.Path(target).write_text(text)
+# With these names Windows shows the logo by itself, not on a square: white, and
+# dark for a light taskbar.
+white = Image.open(pathlib.Path(repo, "src-tauri/icons/icon.png")).convert("RGBA")
+dark = Image.new("RGBA", white.size, (16, 16, 16, 0))
+dark.putalpha(white.getchannel("A"))
+for size in (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256):
+    for form, image in {"unplated": white, "lightunplated": dark}.items():
+        name = f"Square44x44Logo.targetsize-{size}_altform-{form}.png"
+        image.resize((size, size), Image.LANCZOS).save(pathlib.Path(target).parent / "Assets" / name)
 PY
+# The index Windows finds them with.
+config=$out/priconfig.xml
+"$sdk/makepri.exe" createconfig /o /cf "$(wslpath -w "$out")\\priconfig.xml" /dq en-US >/dev/null
+sed -i '/<packaging>/,/<\/packaging>/d' "$config"
+"$sdk/makepri.exe" new /o /pr "$(wslpath -w "$app")" /cf "$(wslpath -w "$config")" /mn "$(wslpath -w "$app/AppxManifest.xml")" /of "$(wslpath -w "$app")\\resources.pri" >/dev/null
+rm "$config"
 package=$out/$name.msix
-"$makeappx" pack /o /d "$(wslpath -w "$app")" /p "$(wslpath -w "$package")" | tr -d '\r' | tail -1
+"$sdk/makeappx.exe" pack /o /d "$(wslpath -w "$app")" /p "$(wslpath -w "$package")" | tr -d '\r' | tail -1
 ls -lh "$package"
