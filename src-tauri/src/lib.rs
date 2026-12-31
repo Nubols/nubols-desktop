@@ -19,6 +19,7 @@ mod wsl_environment;
 mod wsl_paths;
 mod wsl_runtime;
 mod windows_runtime;
+mod package;
 mod updater;
 mod window_theme;
 
@@ -178,7 +179,10 @@ fn wsl_path(path: &Path) -> Result<String, String> {
 }
 
 fn runtime_binary(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    bundled_runtime(app, "NUBOLS_DESKTOP_RUNTIME", "nubols")
+    let bundled = bundled_runtime(app, "NUBOLS_DESKTOP_RUNTIME", "nubols")?;
+    #[cfg(windows)]
+    let bundled = windows_runtime::stage_linux(app, bundled)?;
+    Ok(bundled)
 }
 
 /// The bundled runtime `name`, or the one the variable `configured` names.
@@ -275,6 +279,9 @@ fn join_command(app: &tauri::AppHandle, _: &Path) -> Result<Command, String> {
         .envs(wsl_environment::windows::bridge(app))
         .current_dir(app.path().home_dir().map_err(|error| error.to_string())?)
         .creation_flags(CREATE_NO_WINDOW);
+    if package::packaged() {
+        command.env("NUBOLS_START_OUTSIDE", "1");
+    }
     Ok(command)
 }
 

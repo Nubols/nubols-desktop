@@ -3,7 +3,6 @@
 use portable_pty::CommandBuilder;
 use serde::Deserialize;
 use std::{fs, path::PathBuf};
-use tauri::Manager;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,11 +71,7 @@ if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { Write-Host 'Claude Code is 
 exit $LASTEXITCODE"#;
 
 pub fn root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let path = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("providers/claude");
+    let path = super::package::shared_files(app)?.join("providers/claude");
     fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {

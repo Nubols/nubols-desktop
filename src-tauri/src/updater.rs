@@ -51,7 +51,10 @@ fn settings(app: &tauri::AppHandle) -> Settings {
 }
 
 /// Why this installation cannot update itself, or None when it can.
-pub fn unsupported_reason(has_key: bool, executable: &Path, appimage: bool) -> Option<&'static str> {
+pub fn unsupported_reason(has_key: bool, executable: &Path, appimage: bool, packaged: bool) -> Option<&'static str> {
+    if packaged {
+        return Some("The Microsoft Store updates Nubols.");
+    }
     if !has_key {
         return Some("This build was made without automatic updates.");
     }
@@ -202,7 +205,7 @@ fn status(app: &tauri::AppHandle, settings: &Settings) -> UpdateStatus {
         current: app.package_info().version.to_string(),
         available: None,
         notes: None,
-        unsupported: unsupported_reason(!settings.key.is_empty(), &executable, appimage().is_some())
+        unsupported: unsupported_reason(!settings.key.is_empty(), &executable, appimage().is_some(), crate::package::packaged())
             .map(str::to_string),
     }
 }
@@ -374,13 +377,14 @@ mod tests {
 
     #[test]
     fn needs_a_key_and_leaves_packages_alone() {
+        assert!(unsupported_reason(true, Path::new("Nubols.exe"), false, true).unwrap().contains("Microsoft Store"));
         assert_eq!(
-            unsupported_reason(false, Path::new("/opt/Nubols"), true),
+            unsupported_reason(false, Path::new("/opt/Nubols"), true, false),
             Some("This build was made without automatic updates.")
         );
         if cfg!(target_os = "linux") {
-            assert_eq!(unsupported_reason(true, Path::new("/home/me/Nubols.AppImage"), true), None);
-            assert!(unsupported_reason(true, Path::new("/usr/bin/nubols-desktop"), false).unwrap().contains(".deb"));
+            assert_eq!(unsupported_reason(true, Path::new("/home/me/Nubols.AppImage"), true, false), None);
+            assert!(unsupported_reason(true, Path::new("/usr/bin/nubols-desktop"), false, false).unwrap().contains(".deb"));
         }
     }
 

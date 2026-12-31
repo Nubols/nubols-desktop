@@ -20,6 +20,25 @@ Windows build, WSL version, and installer
 SHA-256 before testing.
 Keep any provider credentials and personal chat data out of the test profile.
 
+## Microsoft Store package
+
+`scripts/bundle-msix.sh` packs a `Nubols.exe` from `tauri build` and both Agents
+as an MSIX. The Store signs it, so it is uploaded unsigned, with the identity
+Partner Center gives (see the script). Without that identity it makes a trial that
+Windows installs in Developer Mode.
+
+Windows hides from other programs what a package writes to AppData. Installed this
+way, the app therefore keeps its runtimes in `%USERPROFILE%\.nubols\desktop`,
+starts the runtime outside the package, and leaves updates to the Store. Check in
+an installed package that:
+
+- a file an agent writes to `%APPDATA%` shows in File Explorer;
+- a chat works on Windows and in WSL, and Settings says that the Store updates it;
+- removing the app keeps `%USERPROFILE%\.nubols`.
+
+The app's own terminal and the Claude Code setup still run inside the package:
+what they write to AppData or the registry (such as `PATH`) stays hidden there.
+
 ## Verify the installer
 
 1. Run the NSIS installer from the copied folder. Open Nubols from its Start
