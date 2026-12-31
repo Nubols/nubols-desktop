@@ -200,8 +200,14 @@ test -d "$2" && test -w "$2" || { echo 'The Windows workspace is not writable fr
                     .and_then(|root| super::super::wsl_paths::translate(&root.join("bin/claude").to_string_lossy(), distro));
                 out.extend(claude.ok().map(|claude| ("NUBOLS_WSL_CLAUDE", claude)));
             }
-            _ => {}
+            _ => return out,
         }
+        // Written each time WSL stops being used alone: new sessions may be there.
+        let left = previous_path(app)
+            .ok()
+            .and_then(|path| fs::metadata(path).ok()?.modified().ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+        out.extend(left.map(|time| ("NUBOLS_WSL_LEFT", time.as_millis().to_string())));
         out
     }
     fn previous_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {

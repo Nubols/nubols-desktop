@@ -15,7 +15,7 @@ Choose in **Settings → General**, under **Where sessions run**:
   image which an update may replace. Installations that already used WSL keep
   this. Compatibility with your own distro is not guaranteed.
 
-The sidebar says Windows or WSL beside each folder. The two "always" modes hide
+Hovering a folder in the sidebar shows its full path and where it runs. The two "always" modes hide
 the sessions of the other side until you change back. Sandbox mode works only in
 WSL.
 
