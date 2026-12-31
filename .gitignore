@@ -27,7 +27,4 @@ __pycache__/
 *.sw?
 *:Zone.Identifier
 
-# Built by scripts/build-wsl-image.sh
-release/wsl/nubols-rootfs.tar.gz
-release/wsl/nubols-rootfs.version
 release/packaging-cache/

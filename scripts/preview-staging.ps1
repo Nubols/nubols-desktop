@@ -19,7 +19,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ($Build) {
-    $args = @('-Distro', $Distro, '-DesktopRepo', $DesktopRepo, '-AgentRepo', $AgentRepo, '-SkipWslImage')
+    $args = @('-Distro', $Distro, '-DesktopRepo', $DesktopRepo, '-AgentRepo', $AgentRepo)
     if ($Clean) { $args += '-Clean' }
     if (!$RebuildRuntime) {
         & wsl.exe -d $Distro -- test -x "$AgentRepo/nubols"
@@ -127,7 +127,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'bun install failed in staged desktop repo.' }
     }
     # Dev preview uses NUBOLS_DESKTOP_RUNTIME directly and does not need the
-    # packaged WSL rootfs tarball or bundled notices just to launch tauri dev.
+    # bundled notices just to launch tauri dev.
     $devConfig = Join-Path $stage 'tauri-preview.conf.json'
     '{"bundle":{"active":false,"resources":null}}' | Set-Content -LiteralPath $devConfig -Encoding ASCII
     $env:TAURI_CONFIG = $null

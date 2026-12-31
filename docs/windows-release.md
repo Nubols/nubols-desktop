@@ -9,12 +9,13 @@ CLI installer and runtime. Use the Windows checks below for the NSIS installer.
 
 Use a clean Windows 11 x64 machine or a Windows VM that can run WSL 2, with a
 disposable Windows user and workspace. Test a machine without WSL, where
-the app must start and run commands with no mention of WSL; then choose **WSL,
-managed by Nubols** there (the app offers **Install WSL**) and on one with WSL but
-no `Nubols` distro (the app imports its bundled image). Keep the
+the app must start and run commands with no mention of WSL, and **Always WSL**
+must say that no distribution is installed. Test one with WSL and a distribution,
+in each of the three modes. Also upgrade a 0.4.0 installation that uses the
+distro Nubols installed: it must keep its sessions and stay in use. Keep the
 VM snapshot or test profile so you can repeat the install from the same state.
 Copy the local installer and its SHA256SUMS file into the machine. Record the
-Windows build, WSL version, the bundled `nubols-rootfs.version`, and installer
+Windows build, WSL version, and installer
 SHA-256 before testing.
 Keep any provider credentials and personal chat data out of the test profile.
 

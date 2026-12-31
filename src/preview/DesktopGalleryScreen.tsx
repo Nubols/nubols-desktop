@@ -33,7 +33,7 @@ export default function DesktopGalleryScreen() {
     <>
       <App
         transport={preview.transport}
-        startupError={mode === 'wsl' ? 'WSL_MISSING: Windows Subsystem for Linux is required.' : undefined}
+        startupError={mode === 'wsl' ? 'The Linux that Nubols installed is no longer on this computer. Choose another place for your sessions.' : undefined}
         workspaceProps={{ ...preview.workspaceProps, initialSettingsSection: settings.get(mode), enableWelcome: false }}
       />
       {updatesOpen && <UpdatesDialog onClose={() => setUpdatesOpen(false)} />}

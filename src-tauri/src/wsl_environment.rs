@@ -77,15 +77,17 @@ pub fn validate(environment: &Environment, distributions: &[String]) -> Result<(
     }
     Ok(())
 }
-/// The saved choice; else what an earlier version already set up, or
-/// NUBOLS_WSL_DISTRO names; else each session where its folder is.
+/// The saved choice; else the distribution an earlier version installed, or
+/// NUBOLS_WSL_DISTRO names; else each session where its folder is. An
+/// installation that was chosen and never finished holds nothing to go back to.
 pub fn first_selection(
     saved: Option<Environment>,
-    existing_managed: bool,
+    managed_here: bool,
     named_distro: Option<String>,
 ) -> Environment {
     saved
-        .or_else(|| existing_managed.then_some(Environment::Managed))
+        .filter(|saved| managed_here || *saved != Environment::Managed)
+        .or_else(|| managed_here.then_some(Environment::Managed))
         .or_else(|| {
             named_distro
                 .filter(|name| !name.trim().is_empty())
@@ -117,15 +119,9 @@ pub mod windows {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.to_string()),
         };
-        // Preserve existing Desktop installations without prompting or switching.
-        let existing = std::env::var("LOCALAPPDATA").ok().is_some_and(|base| {
-            std::path::Path::new(&base)
-                .join("Nubols/wsl/image-version")
-                .is_file()
-        });
         Ok(first_selection(
             saved,
-            existing,
+            super::super::wsl_setup::managed_here(),
             std::env::var("NUBOLS_WSL_DISTRO").ok(),
         ))
     }
@@ -145,7 +141,15 @@ pub mod windows {
             .map(String::from)
             .collect())
     }
+    /// Whether the distribution an earlier version installed is still there.
+    pub fn managed_listed(names: &[String]) -> bool {
+        super::super::wsl_setup::managed_here()
+            && names.iter().any(|name| name.eq_ignore_ascii_case(super::super::wsl_setup::DISTRO))
+    }
     pub fn probe(app: &tauri::AppHandle, environment: &Environment) -> Result<(), String> {
+        if *environment == Environment::Managed && !managed_listed(&distributions()?) {
+            return Err("The Linux that Nubols installed is no longer on this computer. Choose another place for your sessions.".into());
+        }
         if let Environment::Existing { distro, user } = environment {
             validate(environment, &distributions()?)?;
             let binary = super::super::wsl_runtime::stage(app, distro, user.as_deref())?;
@@ -250,6 +254,8 @@ test -d "$2" && test -w "$2" || { echo 'The Windows workspace is not writable fr
 pub struct Status {
     selection: Environment,
     distributions: Vec<String>,
+    /// The distribution an earlier version installed is one of them.
+    managed: bool,
     warning: Option<String>,
 }
 #[tauri::command]
@@ -263,6 +269,7 @@ pub async fn wsl_environment_status(app: tauri::AppHandle) -> Result<Status, Str
                 Err(e) => (vec![], Some(e)),
             };
             Ok(Status {
+                managed: windows::managed_listed(&distributions),
                 selection,
                 distributions,
                 warning,
@@ -316,6 +323,9 @@ mod tests {
     fn preserves_existing_installations_and_starts_new_ones_on_windows() {
         assert_eq!(first_selection(None, false, None), Environment::Folder);
         assert_eq!(first_selection(None, true, None), Environment::Managed);
+        assert_eq!(first_selection(Some(Environment::Managed), true, None), Environment::Managed);
+        assert_eq!(first_selection(Some(Environment::Managed), false, None), Environment::Folder);
+        assert_eq!(first_selection(Some(Environment::Windows), true, None), Environment::Windows);
         assert_eq!(
             first_selection(None, false, Some("Debian".into())),
             Environment::Existing {

@@ -10,8 +10,7 @@ param(
     [string]$StageDirectory = "$env:LOCALAPPDATA\NebulaBuildCache\stage",
     [int]$Jobs = [Environment]::ProcessorCount,
     [switch]$Clean,
-    [switch]$SkipRuntimeBuild,
-    [switch]$SkipWslImage
+    [switch]$SkipRuntimeBuild
 )
 $ErrorActionPreference = 'Stop'
 $bun = (Get-Command bun.exe -ErrorAction Stop).Source
@@ -24,11 +23,6 @@ if (!$SkipRuntimeBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'Agent build failed.' }
     & wsl.exe -d $Distro -- bash "$AgentRepo/scripts/build-windows.sh"
     if ($LASTEXITCODE -ne 0) { throw 'Windows Agent build failed.' }
-}
-# Nubols' own WSL image (imported by the app on first launch and after updates).
-if (!$SkipWslImage) {
-    & wsl.exe -d $Distro -- sh "$DesktopRepo/scripts/build-wsl-image.sh"
-    if ($LASTEXITCODE -ne 0) { throw 'WSL image build failed (Docker is required in the build distro).' }
 }
 $files = & wsl.exe -d $Distro -- git -C $DesktopRepo ls-files --cached --others --exclude-standard
 if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate frontend source files.' }
@@ -70,23 +64,10 @@ try {
             if ($skip -notcontains [IO.Path]::GetFileName($child)) { $pending.Push($child) }
         }
         foreach ($file in @([IO.Directory]::GetFiles($directory))) {
-            if (!$wanted.Contains($file) -and $file -notmatch '\\release\\wsl\\nubols-rootfs\.') { Remove-Item -LiteralPath $file -Force }
+            if (!$wanted.Contains($file)) { Remove-Item -LiteralPath $file -Force }
         }
     }
     Write-Output "Staged $copied changed file(s) in $source"
-    # The built image is git-ignored, so copy it into the staged source explicitly.
-    $wslStage = Join-Path $source 'release\wsl'
-    New-Item -ItemType Directory -Path $wslStage -Force | Out-Null
-    foreach ($name in @('nubols-rootfs.tar.gz', 'nubols-rootfs.version')) {
-        $built = Join-Path $unc ('release\wsl\' + $name)
-        if (!(Test-Path -LiteralPath $built -PathType Leaf)) { throw "Missing WSL image file: $name (run without -SkipWslImage)" }
-        $target = Join-Path $wslStage $name
-        $existing = Get-Item -LiteralPath $target -ErrorAction SilentlyContinue
-        $item = Get-Item -LiteralPath $built
-        if (!$existing -or $existing.Length -ne $item.Length -or $existing.LastWriteTimeUtc -ne $item.LastWriteTimeUtc) {
-            Copy-Item -LiteralPath $built -Destination $target -Force
-        }
-    }
     $agentStage = Join-Path $stage 'nubols-agent'
     New-Item -ItemType Directory -Path $agentStage -Force | Out-Null
     $agentBinary = "\\wsl.localhost\$Distro" + $AgentRepo.Replace('/', '\') + '\nubols'

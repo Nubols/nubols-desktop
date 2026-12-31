@@ -27,9 +27,12 @@ test('a session runs where its folder is, or always on one side', () => {
   for (const selection of [{ mode: 'managed' as const }, { mode: 'existing' as const, distro: 'Debian', user: null }]) expect(launchMode(selection)).toBe('wsl')
 })
 test('the distribution offered first is the one in use, else one of the user', () => {
-  const status = (selection: Parameters<typeof launchMode>[0], distributions: string[]) => firstDistro({ selection, distributions, warning: null })
+  const status = (selection: Parameters<typeof launchMode>[0], distributions: string[], managed = false) => firstDistro({ selection, distributions, managed, warning: null })
   expect(status({ mode: 'folder' }, ['docker-desktop', 'Debian', 'Ubuntu'])).toBe('Ubuntu')
-  expect(status({ mode: 'folder' }, ['docker-desktop', 'Nubols'])).toBe(MANAGED)
-  expect(status({ mode: 'managed' }, ['Ubuntu'])).toBe(MANAGED)
+  expect(status({ mode: 'folder' }, ['docker-desktop', 'Nubols'], true)).toBe(MANAGED)
+  expect(status({ mode: 'folder' }, ['docker-desktop'])).toBe('')
+  expect(status({ mode: 'managed' }, ['Ubuntu'], true)).toBe(MANAGED)
+  // It was removed: another one is offered.
+  expect(status({ mode: 'managed' }, ['Ubuntu'])).toBe('Ubuntu')
   expect(status({ mode: 'existing', distro: 'Debian', user: null }, ['Ubuntu', 'Debian'])).toBe('Debian')
 })

@@ -22,7 +22,7 @@ export function WslEnvironmentSettings({ onApplied, onClose, page = true }: {
   const [first] = useState(lastWslEnvironment)
   const [status, setStatus] = useState(first)
   const [mode, setMode] = useState<LaunchMode>(first ? launchMode(first.selection) : 'folder')
-  const [distro, setDistro] = useState(() => first ? firstDistro(first) : MANAGED)
+  const [distro, setDistro] = useState(() => first ? firstDistro(first) : '')
   const [user, setUser] = useState(() => userOf(first))
   // Once something is chosen here, the answer no longer changes it.
   const touched = useRef(false)
@@ -44,6 +44,8 @@ export function WslEnvironmentSettings({ onApplied, onClose, page = true }: {
     return () => { active = false }
   }, [attempt])
   const choice = environmentChoice(mode, distro, user)
+  // Always WSL needs a distribution to run in.
+  const none = Boolean(status) && mode === 'wsl' && !distro
   const unchanged = status && sameWslEnvironment(status.selection, choice)
   const apply = async () => {
     if (!confirming) { setConfirming(true); return }
@@ -64,24 +66,25 @@ export function WslEnvironmentSettings({ onApplied, onClose, page = true }: {
         <SegmentedControl ariaLabel="Where sessions run" options={MODES} value={mode} onValueChange={value => { touched.current = true; setMode(value); setConfirming(false) }} className={status ? undefined : 'invisible'} />
         <p className={muted}>{DESCRIPTIONS[mode]}</p>
       </div>
-      {mode === 'wsl' && <SettingsRow label="Distribution" description={distro === MANAGED ? 'Nubols installs and updates its own, apart from yours.' : 'Uses your tools, home folder and sign-ins there. Nubols never replaces it.'}>
+      {mode === 'wsl' && distro && <SettingsRow label="Distribution" description={distro === MANAGED ? 'Installed by an earlier version. It keeps working, but Nubols no longer updates it.' : 'Uses your tools, home folder and sign-ins there. Nubols never replaces it.'}>
         <div className="w-full sm:w-64"><ContextSelect value={distro} ariaLabel="WSL distribution" side="bottom" contentWidth="w-64"
-          options={[...ownDistributions(status?.distributions ?? []).map(name => ({ value: name, label: name })), { value: MANAGED, label: 'Managed by Nubols' }]}
+          options={[...ownDistributions(status?.distributions ?? []).map(name => ({ value: name, label: name })), ...(status?.managed ? [{ value: MANAGED, label: 'Installed by Nubols' }] : [])]}
           onChange={value => { touched.current = true; setDistro(value); setConfirming(false) }} /></div>
       </SettingsRow>}
-      {mode === 'wsl' && distro !== MANAGED && <SettingsRow label="Linux user" htmlFor="wsl-user" description="Leave blank for the distribution’s default user.">
+      {mode === 'wsl' && distro && distro !== MANAGED && <SettingsRow label="Linux user" htmlFor="wsl-user" description="Leave blank for the distribution’s default user.">
         <Input id="wsl-user" value={user} autoComplete="off" spellCheck={false} placeholder="Default user" className="sm:w-64" onChange={event => { touched.current = true; setUser(event.target.value); setConfirming(false) }} />
       </SettingsRow>}
     </SettingsRows></fieldset>}
     <div className="space-y-4">
       <p className={muted}>Windows and each distribution keep their own settings and sign-ins. Nothing is copied or deleted when you switch. Sandbox mode works only in WSL.</p>
-      {status?.warning && mode === 'wsl' && <FormMessage role="status">{status.warning}</FormMessage>}
+      {none && <FormMessage role="status">No WSL distribution is installed. Run <code>wsl --install</code> in PowerShell, then open this page again.</FormMessage>}
+      {status?.warning && mode === 'wsl' && !none && <FormMessage role="status">{status.warning}</FormMessage>}
       {error && <FormMessage tone="danger" role="alert">{error}</FormMessage>}
       {confirming && <FormMessage tone="warning" role="alert">Switching stops the current Agent, running tasks, terminals and setup jobs. Your files remain. Continue?</FormMessage>}
       <div className="flex flex-wrap justify-end gap-2">
         {onClose && !confirming && <Button size="small" variant="secondary" disabled={busy} onClick={onClose}>Back</Button>}
         {confirming && <Button size="small" variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>}
-        {status ? <Button size="small" variant="primary" disabled={busy || Boolean(unchanged)} onClick={() => { void apply() }}>
+        {status ? <Button size="small" variant="primary" disabled={busy || none || Boolean(unchanged)} onClick={() => { void apply() }}>
           {busy ? 'Checking and switching…' : confirming ? 'Stop work and switch' : 'Apply'}
         </Button> : <Button size="small" variant="secondary" disabled={!error} onClick={() => setAttempt(value => value + 1)}>{error ? 'Retry' : 'Loading…'}</Button>}
       </div>

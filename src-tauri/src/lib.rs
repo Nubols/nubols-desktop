@@ -269,6 +269,7 @@ const EXTRA_ORIGINS: &str = "http://127.0.0.1:5173";
 // terminal there.
 #[cfg(windows)]
 fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
+    wsl_setup::remove_old_image(app);
     let environment = wsl_environment::windows::selection(app)?;
     if environment.on_windows() {
         let binary = windows_runtime::stage(app)?;
@@ -285,7 +286,6 @@ fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, Str
     }
     let workspace_wsl = wsl_path(workspace)?;
     let old_state = format!("{}/.nubols", workspace_wsl.trim_end_matches('/'));
-    // Imports or updates Nubols' own WSL distro on first launch and after app updates.
     let distro = wsl_setup::prepare(app)?;
     let binary_wsl = wsl_runtime::stage(app, &distro, wsl_setup::active_user().as_deref())?;
     let claude = claude_setup::wrapper(app)?;
@@ -384,7 +384,6 @@ pub fn run() {
             files::reveal_file,
             files::save_file,
             window_theme::remember_window_theme,
-            wsl_setup::install_wsl,
             wsl_environment::wsl_environment_status,
             wsl_environment::wsl_environment_save,
             updater::desktop_update_check,

@@ -20,7 +20,7 @@ version until a newer one appears.
 
 | Install | Updates |
 | --- | --- |
-| Windows (NSIS installer) | Automatic. The WSL image is re-imported only when the new version ships a different one. |
+| Windows (NSIS installer) | Automatic. WSL distributions are never touched. |
 | Linux AppImage | Automatic; the AppImage file is replaced in place. |
 | Linux .deb | Not automatic: install the new .deb. The app stays quiet about updates. |
 | macOS | Automatic, but the apps are unsigned and experimental (see below). |
@@ -62,7 +62,7 @@ Then in this repository's GitHub settings:
    ```
 
 3. Commit, push, and run the **Desktop release** workflow. It downloads the
-   pinned Agent release, builds the WSL image, builds the Windows installer,
+   pinned Agent release, builds the Windows installer,
    the Linux .deb and AppImage (on Ubuntu 22.04) and, if selected, the macOS
    apps. It writes `latest.json` from the signatures the build produced and
    creates a **draft** release `v<version>`.

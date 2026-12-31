@@ -7,14 +7,12 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { CONNECT_GROUP, NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
 import { desktopWindowChrome } from './windowChrome'
-import { WslSetup } from './components/WslSetup'
 import { RemoteAccess } from './components/RemoteAccess'
 import { WslEnvironmentSettings } from './components/WslEnvironmentSettings'
 import { preloadWslEnvironment } from './runtime/wslEnvironmentStatus'
 import { Button } from '@nebula/runtime-ui'
 import { UpdateNotice } from './components/UpdateNotice'
 import { UpdatesDialog } from './components/UpdatesPanel'
-import { isWslMissing } from './wslStatus'
 import { RuntimeUnavailable, runtimeUsageDataSource } from '@nebula/runtime-ui'
 import type { Connection } from './runtime/remote'
 import type { AgentTerminalRequest } from '@nebula/runtime-ui'
@@ -360,10 +358,8 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
           />
         </Suspense>
       ) : (
-        isWslMissing(runtimeError)
-          ? <WslSetup error={runtimeError ?? ''} onRetry={retryRuntime} onChoose={() => setEnvironmentOpen(true)} />
-          : <RuntimeUnavailable checking={false} onRetry={retryRuntime} error={runtimeError}
-              actions={localWindows ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Where sessions run</Button> : undefined} />
+        <RuntimeUnavailable checking={false} onRetry={retryRuntime} error={runtimeError}
+          actions={localWindows ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Where sessions run</Button> : undefined} />
       )}
     </div>
   )

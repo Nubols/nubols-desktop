@@ -1,13 +1,15 @@
-/** Where sessions run on Windows: where each one's folder is, all on Windows itself, or all in one WSL distribution (Nubols' own or one of the user's). */
+/** Where sessions run on Windows: where each one's folder is, all on Windows itself, or all in one WSL distribution (one of the user's, or the one earlier versions installed). */
 export type WslEnvironment = { mode: 'folder' } | { mode: 'windows' } | { mode: 'managed' } | { mode: 'existing'; distro: string; user: string | null }
 export interface WslEnvironmentStatus {
   selection: WslEnvironment
   distributions: string[]
+  /** The one an earlier version installed is still there. */
+  managed: boolean
   warning: string | null
 }
 /** The choice as Settings offers it. */
 export type LaunchMode = 'folder' | 'windows' | 'wsl'
-/** The distribution Nubols installs and updates itself, in the list of distributions. */
+/** The distribution earlier versions of Nubols installed, in the list of distributions. */
 export const MANAGED = ':managed'
 
 export const launchMode = (environment: WslEnvironment): LaunchMode =>
@@ -21,12 +23,12 @@ export function environmentChoice(mode: LaunchMode, distro: string, user: string
   if (mode !== 'wsl') return { mode }
   return distro === MANAGED ? { mode: 'managed' } : { mode: 'existing', distro, user: user.trim() || null }
 }
-/** The distribution offered first: the one in use, else the user's own, else Nubols'. */
-export function firstDistro({ selection, distributions }: WslEnvironmentStatus): string {
+/** The distribution offered first: the one in use, else the user's own, else the one Nubols installed; empty without any. */
+export function firstDistro({ selection, distributions, managed }: WslEnvironmentStatus): string {
   if (selection.mode === 'existing') return selection.distro
-  if (selection.mode === 'managed') return MANAGED
+  if (selection.mode === 'managed' && managed) return MANAGED
   const own = ownDistributions(distributions)
-  return own.find(name => name === 'Ubuntu') ?? own[0] ?? MANAGED
+  return own.find(name => name === 'Ubuntu') ?? own[0] ?? (managed ? MANAGED : '')
 }
-/** Without the one Nubols manages, and Docker's, which cannot run it. */
+/** Without the one Nubols installed, and Docker's, which cannot run it. */
 export const ownDistributions = (names: string[]) => names.filter(name => name !== 'Nubols' && !name.startsWith('docker-desktop'))
