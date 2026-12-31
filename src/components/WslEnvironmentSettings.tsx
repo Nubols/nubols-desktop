@@ -8,8 +8,8 @@ const userOf = (status: WslEnvironmentStatus | null) => status?.selection.mode =
 const MODES = [{ value: 'folder', label: 'Match the folder' }, { value: 'windows', label: 'Always Windows' }, { value: 'wsl', label: 'Always WSL' }] as const
 const DESCRIPTIONS: Record<LaunchMode, string> = {
   folder: 'Sessions in Windows folders run in PowerShell, and those in WSL folders run in that distribution.',
-  windows: 'Every session runs in PowerShell, also in WSL folders, which are slower to read from Windows. Sessions that run in WSL are hidden until you change this back.',
-  wsl: 'Every session runs in Linux, also in Windows folders. Sessions that run on Windows are hidden until you change this back.',
+  windows: 'Every session runs in PowerShell, also in WSL folders, which are slower to read from Windows.',
+  wsl: 'Every session runs in Linux, also in Windows folders, which are slower to read from there.',
 }
 
 /** Windows host UI only; shared by a runtime that cannot start and Settings, General. */
@@ -76,7 +76,7 @@ export function WslEnvironmentSettings({ onApplied, onClose, page = true }: {
       </SettingsRow>}
     </SettingsRows></fieldset>}
     <div className="space-y-4">
-      <p className={muted}>Windows and each distribution keep their own settings and sign-ins. Nothing is copied or deleted when you switch. Sandbox mode works only in WSL.</p>
+      <p className={muted}>This only changes where sessions run. Your sessions, agents, settings and sign-ins stay the same. Claude Code signs in separately on Windows and in WSL. Sandbox mode works only in WSL.</p>
       {none && <FormMessage role="status">No WSL distribution is installed. Run <code>wsl --install</code> in PowerShell, then open this page again.</FormMessage>}
       {status?.warning && mode === 'wsl' && !none && <FormMessage role="status">{status.warning}</FormMessage>}
       {error && <FormMessage tone="danger" role="alert">{error}</FormMessage>}

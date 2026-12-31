@@ -70,6 +70,7 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
     let mut command = if super::wsl_environment::native() {
         windows_shell(&workspace)
     } else {
+        let workspace = super::wsl_path(std::path::Path::new(&workspace))?;
         let mut command = CommandBuilder::new("wsl.exe");
         let claude = super::claude_setup::wrapper(&app)?;
         command.args(["--distribution", &super::wsl_setup::active_distro()]);

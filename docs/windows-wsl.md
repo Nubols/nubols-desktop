@@ -19,19 +19,22 @@ Versions up to 0.4.0 could install a distro of their own, named `Nubols`. If you
 use it, it keeps working and stays in the list as **Installed by Nubols**, but
 nothing updates it any more. Nubols never removes it.
 
-Hovering a folder in the sidebar shows its full path and where it runs. The two "always" modes hide
-the sessions of the other side until you change back. Sandbox mode works only in
-WSL.
+This changes only where sessions run. The list of sessions and folders, the
+agents, settings and provider sign-ins are the same in all three, kept in
+`.nubols` in your Windows home folder. Claude Code signs in separately on Windows
+and in each distro. Hovering a folder in the sidebar shows its full path and
+where it runs. Sandbox mode works only in WSL.
 
 Before switching to your own distro, Nubols checks WSL 2, the selected user's
 home, basic tools, Windows workspace access and whether the bundled Agent can
 start. Missing dependencies are reported, never installed automatically.
 
 Applying a change asks for confirmation, stops the Agent and Desktop
-terminals/setup jobs, then reconnects. Windows and each distro keep their own
-settings and sign-ins: nothing is copied, moved or deleted. On Windows, the
-sessions of the distro used before stay listed when matching the folder. If
-Nubols cannot start, its error screen offers the same choice.
+terminals/setup jobs, then reconnects. If Nubols cannot start, its error screen
+offers the same choice.
+
+Versions up to 0.4.0 kept a separate `.nubols` in the distro. It is no longer
+read, and Nubols never deletes it.
 
 Nubols uses the Claude CLI of the selected Linux user, or of the Windows user.
 **Install Claude Code** installs it there. With the distro Nubols installed,
@@ -45,17 +48,14 @@ virtual disk, and never changes Windows' default WSL distro.
 
 ## Project folders
 
-On Windows, the folder picker takes any folder. One inside WSL makes the session
-run in that distro, so its files are never read through the slow network share.
-
-In WSL, it accepts Windows drive paths and WSL paths such as
-`\\wsl.localhost\Ubuntu\home\jorge\project`. A WSL folder must belong to the
-selected distro.
+The folder picker takes any folder, in Windows or in WSL. When matching the
+folder, one inside WSL makes the session run in that distro, so its files are
+never read through the slow network share.
 
 ## Remote servers
 
-SSH servers use the OpenSSH client, keys and known hosts of the side Nubols runs
-on. Windows' client cannot share one connection, so Nubols opens a second one to
+SSH servers use the OpenSSH client, keys and known hosts of Windows or, with
+**Always WSL**, of the chosen distro. Windows' client cannot share one connection, so Nubols opens a second one to
 forward the runtime's port.
 
 ## Runtime executable cache

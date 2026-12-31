@@ -164,13 +164,9 @@ async fn pick_attachment_files() -> Result<Vec<LocalAttachment>, String> {
     .map_err(|error| error.to_string())?
 }
 
-/// A Windows path as the running Nubols names it: the same path when it runs
-/// on Windows itself, a Linux one in WSL.
+/// A Windows path as the runtime names it, without the \\?\ form.
 #[cfg(windows)]
 fn runtime_path(path: &Path) -> Result<String, String> {
-    if !wsl_environment::native() {
-        return wsl_path(path);
-    }
     let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     Ok(wsl_paths::native(&resolved.to_string_lossy()))
 }
@@ -265,43 +261,19 @@ fn start_runtime(app: &tauri::AppHandle) -> (Result<RuntimeConfig, String>, Opti
 /// Development builds also answer the Vite page.
 const EXTRA_ORIGINS: &str = "http://127.0.0.1:5173";
 
-// Windows runs the agent itself, or inside WSL as the user who runs the
-// terminal there.
+// Windows always runs its own agent, which starts the Linux one for the
+// sessions that run in WSL.
 #[cfg(windows)]
-fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
+fn join_command(app: &tauri::AppHandle, _: &Path) -> Result<Command, String> {
     wsl_setup::remove_old_image(app);
-    let environment = wsl_environment::windows::selection(app)?;
-    if environment.on_windows() {
-        let binary = windows_runtime::stage(app)?;
-        wsl_environment::activate(environment);
-        let mut command = Command::new(binary);
-        command
-            .arg("--local-runtime")
-            .env("NUBOLS_HTTP_ALLOWED_ORIGINS", EXTRA_ORIGINS)
-            // Sessions in WSL folders run in WSL, with the Linux runtime.
-            .envs(wsl_environment::windows::bridge(app))
-            .current_dir(app.path().home_dir().map_err(|error| error.to_string())?)
-            .creation_flags(CREATE_NO_WINDOW);
-        return Ok(command);
-    }
-    let workspace_wsl = wsl_path(workspace)?;
-    let old_state = format!("{}/.nubols", workspace_wsl.trim_end_matches('/'));
-    let distro = wsl_setup::prepare(app)?;
-    let binary_wsl = wsl_runtime::stage(app, &distro, wsl_setup::active_user().as_deref())?;
-    let claude = claude_setup::wrapper(app)?;
-    let mut command = Command::new("wsl.exe");
-    command.args(["--distribution", &distro]);
-    if let Some(user) = wsl_setup::active_user() {
-        command.args(["--user", &user]);
-    }
-    let script = format!(
-        r#"{}cd "$HOME" 2>/dev/null; exec env NUBOLS_CLAUDE_CODE="$3" NUBOLS_HTTP_ALLOWED_ORIGINS="$4" "$2" --local-runtime"#,
-        shared_runtime::MOVE_OLD_STATE
-    );
-    command.args([
-        "--cd", "~", "--exec", "sh", "-c", &script, "nubols-desktop-join", &old_state, &binary_wsl, &claude, EXTRA_ORIGINS,
-    ]);
-    command.creation_flags(CREATE_NO_WINDOW);
+    wsl_environment::activate(wsl_environment::windows::selection(app)?);
+    let mut command = Command::new(windows_runtime::stage(app)?);
+    command
+        .arg("--local-runtime")
+        .env("NUBOLS_HTTP_ALLOWED_ORIGINS", EXTRA_ORIGINS)
+        .envs(wsl_environment::windows::bridge(app))
+        .current_dir(app.path().home_dir().map_err(|error| error.to_string())?)
+        .creation_flags(CREATE_NO_WINDOW);
     Ok(command)
 }
 

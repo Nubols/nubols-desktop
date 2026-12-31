@@ -38,6 +38,7 @@ fn answers_within(port: u16, token: &str, limit: Duration) -> bool {
 /// its workspace. Its sessions (and provider sign-ins) move to the shared
 /// state once, without replacing anything there; the old folder stays as it
 /// was, marked as moved.
+#[cfg_attr(windows, allow(dead_code))]
 pub const MOVE_OLD_STATE: &str = r#"old="$1"; new="${NUBOLS_DIR:-$HOME/.nubols}"
 if [ -n "$old" ] && [ -d "$old/chats" ] && [ ! -e "$old/.moved-to-shared-runtime" ] && [ "$old" != "$new" ]; then
   mkdir -p "$new/chats" "$new/oauth" && chmod 700 "$new"

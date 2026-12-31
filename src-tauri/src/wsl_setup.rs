@@ -1,4 +1,4 @@
-//! Windows WSL preparation: checks the chosen distribution. Nubols no longer
+//! The chosen WSL distribution, and what earlier versions left. Nubols no longer
 //! installs one of its own; one an earlier version installed keeps working and
 //! is never updated, replaced or removed.
 
@@ -25,8 +25,6 @@ pub fn decode_wsl_output(bytes: &[u8]) -> String {
 
 #[cfg(windows)]
 mod windows {
-    use super::*;
-    use crate::wsl_environment::{activate, windows as environment, Environment};
     use std::path::{Path, PathBuf};
     use tauri::Manager;
 
@@ -48,22 +46,10 @@ mod windows {
             }
         }
     }
-
-    /// Checks the chosen distribution and makes it the active one.
-    pub fn prepare(app: &tauri::AppHandle) -> Result<String, String> {
-        let selected = environment::selection(app)?;
-        environment::probe(app, &selected)?;
-        let distro = match &selected {
-            Environment::Existing { distro, .. } => distro.clone(),
-            _ => DISTRO.to_string(),
-        };
-        activate(selected);
-        Ok(distro)
-    }
 }
 
 #[cfg(windows)]
-pub use windows::{managed_here, prepare, remove_old_image};
+pub use windows::{managed_here, remove_old_image};
 
 #[cfg(test)]
 mod tests {

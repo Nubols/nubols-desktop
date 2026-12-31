@@ -1,7 +1,7 @@
 # Windows Desktop release checks
 
 Windows Desktop runs the native Tauri window and starts the bundled Windows
-Agent, or the Linux one inside WSL 2 if chosen in Settings. The installer and portable ZIP are separate artifacts. The
+Agent, which starts the Linux one inside WSL 2 for the sessions that run there. The installer and portable ZIP are separate artifacts. The
 [WSL 2 Agent checks](linux-pipeline.md#wsl-2-checks-for-each-release) exercise the
 CLI installer and runtime. Use the Windows checks below for the NSIS installer.
 
@@ -11,8 +11,9 @@ Use a clean Windows 11 x64 machine or a Windows VM that can run WSL 2, with a
 disposable Windows user and workspace. Test a machine without WSL, where
 the app must start and run commands with no mention of WSL, and **Always WSL**
 must say that no distribution is installed. Test one with WSL and a distribution,
-in each of the three modes. Also upgrade a 0.4.0 installation that uses the
-distro Nubols installed: it must keep its sessions and stay in use. Keep the
+in each of the three modes: all must show the same sessions and agents. Also
+upgrade a 0.4.0 installation that uses the distro Nubols installed: it must stay
+in use. The sessions kept inside that distro are not shown any more. Keep the
 VM snapshot or test profile so you can repeat the install from the same state.
 Copy the local installer and its SHA256SUMS file into the machine. Record the
 Windows build, WSL version, and installer
