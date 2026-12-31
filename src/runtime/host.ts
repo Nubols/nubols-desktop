@@ -5,6 +5,7 @@ import type { RuntimeTransport } from '@nebula/runtime-ui/transport'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readClipboardImage } from './clipboard'
+import { defaultFolder } from './desktopRuntime'
 import { savedZoom, setZoom } from '../zoom'
 import { DesktopAntigravitySetup, DesktopClaudeSetup } from '../components/workspace/DesktopClaudeSetup'
 
@@ -16,6 +17,7 @@ interface NewServices {
   fileManagerName: string
   saveFile: (name: string, content: Blob) => Promise<void>
   replaceContextMenu: boolean
+  readonly defaultFolder?: string
 }
 
 function newServices(remote: string | null): NewServices {
@@ -31,6 +33,7 @@ function newServices(remote: string | null): NewServices {
       await invoke('save_file', new Uint8Array(await content.arrayBuffer()), { headers: { name: encoded } })
     },
     replaceContextMenu: true,
+    get defaultFolder() { return defaultFolder() },
   }
 }
 
@@ -67,8 +70,7 @@ export function machineProviderServices(remote: string | null, transport: Runtim
 
 export function configureHost(remote: string | null) {
   const added = newServices(remote)
-  configureRuntimeHostServices({
-    ...added,
+  configureRuntimeHostServices(Object.assign(added, {
     interceptExternalLinks: true,
     claudeSetup: DesktopClaudeSetup,
     antigravitySetup: DesktopAntigravitySetup,
@@ -82,5 +84,5 @@ export function configureHost(remote: string | null) {
       return picked.map(entry => ({ path: entry.path, file: new File([new Uint8Array(entry.bytes)], entry.name, { type: imageTypes[entry.name.split('.').at(-1)?.toLowerCase() ?? ''] ?? '' }) }))
     },
     preferences: machinePreferences(remote),
-  })
+  }))
 }

@@ -137,7 +137,7 @@ popd
     $agentVersion = & wsl.exe -d $Distro -- "$AgentRepo/nubols" --version
     if ($LASTEXITCODE -ne 0) { throw 'Cannot record bundled runtime version.' }
     $agentVersion | Set-Content -LiteralPath (Join-Path $portable 'runtime-version.json') -Encoding UTF8
-    'Requires Windows x64 and WebView2. WSL is optional. Run Nubols.exe; all releases share %USERPROFILE%\NubolsWorkspace.' |
+    'Requires Windows x64 and WebView2. WSL is optional. Run Nubols.exe; all releases share %USERPROFILE%\.nubols, and new chats start in %USERPROFILE%\Nubols.' |
         Set-Content -LiteralPath (Join-Path $portable 'README.txt') -Encoding UTF8
     Compress-Archive -LiteralPath $portable -DestinationPath (Join-Path $output "Nubols-$version-windows-x64-portable.zip")
     Get-ChildItem -LiteralPath $output -File | ForEach-Object {

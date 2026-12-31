@@ -226,12 +226,13 @@ fn workspace(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         return Ok(path);
     }
 
-    // Keep user data independent of the release and process working directory.
+    // Where new sessions start. Not in Documents, which OneDrive may sync and
+    // macOS asks about.
     let path = app
         .path()
         .home_dir()
         .map_err(|error| format!("cannot locate the home directory: {error}"))?
-        .join("NubolsWorkspace");
+        .join("Nubols");
     fs::create_dir_all(&path)
         .map_err(|error| format!("cannot create workspace {}: {error}", path.display()))?;
     Ok(path)
@@ -281,7 +282,8 @@ fn join_command(app: &tauri::AppHandle, _: &Path) -> Result<Command, String> {
 #[cfg(unix)]
 fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
     let binary = runtime_binary(app)?;
-    let old_state = workspace.join(".nubols");
+    // Early versions kept it in their own workspace folder.
+    let old_state = workspace.with_file_name("NubolsWorkspace").join(".nubols");
     let script = format!(
         r#"{}cd "$HOME" 2>/dev/null; exec env NUBOLS_HTTP_ALLOWED_ORIGINS="$3" "$2" --local-runtime"#,
         shared_runtime::MOVE_OLD_STATE

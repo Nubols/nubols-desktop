@@ -7,6 +7,10 @@ interface DesktopRuntimeConfig {
   workspace: string
 }
 
+let folder: string | undefined
+/** The Nubols folder in the home folder, once the runtime runs. */
+export const defaultFolder = () => folder
+
 let devtoolsShortcutConfigured = false
 
 function installDevtoolsShortcut() {
@@ -28,6 +32,7 @@ export async function configureDesktopRuntime(): Promise<RuntimeTransport | null
 
   try {
     const config = await invoke<DesktopRuntimeConfig>('runtime_config')
+    folder = config.workspace
     return createLocalRuntimeTransport({ origin: config.origin, token: config.token })
   } catch (error) {
     console.error('[nubols] desktop runtime failed to start', error)

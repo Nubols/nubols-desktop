@@ -38,11 +38,11 @@ before distributing an installer.
 
 ## Workspaces
 
-The default is `~/NubolsWorkspace` on Linux and `%USERPROFILE%\NubolsWorkspace`
-on Windows. Set `NUBOLS_DESKTOP_WORKSPACE` to an absolute path for a separate
-workspace. Chats, credentials and usage live under its `.nubols` directory and
-persist across app updates. Back it up before importing or replacing data.
-Linux runtime diagnostics are written to `.nubols/desktop-runtime.log`.
+New chats start in `~/Nubols` (`%USERPROFILE%\Nubols` on Windows), which the app
+creates, until another folder is chosen in Settings. Set
+`NUBOLS_DESKTOP_WORKSPACE` to an absolute path to use another one. Chats,
+credentials, usage and logs live in `~/.nubols` and persist across app updates.
+Back it up before importing or replacing data.
 
 ## Develop the shared UI
 

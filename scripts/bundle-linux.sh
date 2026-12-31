@@ -27,7 +27,7 @@ chmod +x "$output/Nubols-portable/Nubols" "$output/Nubols-portable/runtime/nubol
 "$agent/nubols" --version > "$output/Nubols-portable/runtime-version.json"
 printf '%s\n' 'Run ./Nubols. Requires GTK 3, WebKitGTK 4.1, libcurl and OpenSSL 3.' \
     'Built on Ubuntu 24.04; older glibc systems are not supported by this build.' \
-    'All releases share ~/NubolsWorkspace. Provider credentials and chats persist in its .nubols directory.' \
+    'All releases share ~/.nubols, which keeps provider credentials and chats. New chats start in ~/Nubols.' \
     > "$output/Nubols-portable/README.txt"
 tar -C "$output" -czf "$output/Nubols-portable-linux-x86_64.tar.gz" Nubols-portable
 (cd "$output" && sha256sum ./*.deb ./*.AppImage ./*.tar.gz > SHA256SUMS)
