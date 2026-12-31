@@ -363,7 +363,7 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
         isWslMissing(runtimeError)
           ? <WslSetup error={runtimeError ?? ''} onRetry={retryRuntime} onChoose={() => setEnvironmentOpen(true)} />
           : <RuntimeUnavailable checking={false} onRetry={retryRuntime} error={runtimeError}
-              actions={localWindows ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Where Nubols runs</Button> : undefined} />
+              actions={localWindows ? <Button variant="secondary" onClick={() => setEnvironmentOpen(true)}>Where sessions run</Button> : undefined} />
       )}
     </div>
   )

@@ -2,20 +2,22 @@
 
 This applies only to Windows Desktop. Linux and macOS run directly on the host.
 
-Nubols runs on Windows itself unless you choose WSL. Installations that already
-used WSL keep using it. Change it in **Settings → General**, under **Where
-Nubols runs**. The sidebar names the choice beside the computer: "Windows", or
-the distribution, such as "Ubuntu (WSL)".
+Choose in **Settings → General**, under **Where sessions run**:
 
-- **Windows** needs no WSL. Commands and terminals use PowerShell, with your
-  Windows programs and sign-ins. Sandbox mode is not available there. Where WSL
-  is installed, sessions in its folders run in WSL, in the same list; the folder
-  picker says which it will be.
-- **WSL, managed by Nubols** imports a bundled WSL 2 image, which an update may
-  replace.
-- **WSL, your distribution** uses an installed distro and optionally a Linux
-  username. Blank means the distro's default user, not necessarily root.
-  Compatibility is not guaranteed.
+- **Match the folder** (the default): sessions in Windows folders run in
+  PowerShell, with your Windows programs and sign-ins. Those in WSL folders run
+  in that distribution. Without WSL installed, everything runs on Windows.
+- **Always Windows**: every session runs in PowerShell, also in WSL folders,
+  which are slower to read from Windows.
+- **Always WSL**: every session runs in one distribution, also in Windows
+  folders. Pick one of yours, and optionally a Linux username (blank means its
+  default user, not necessarily root), or **Managed by Nubols**, a bundled WSL 2
+  image which an update may replace. Installations that already used WSL keep
+  this. Compatibility with your own distro is not guaranteed.
+
+The sidebar says Windows or WSL beside each folder. The two "always" modes hide
+the sessions of the other side until you change back. Sandbox mode works only in
+WSL.
 
 Before switching to your own distro, Nubols checks WSL 2, the selected user's
 home, basic tools, Windows workspace access and whether the bundled Agent can
@@ -24,8 +26,8 @@ start. Missing dependencies are reported, never installed automatically.
 Applying a change asks for confirmation, stops the Agent and Desktop
 terminals/setup jobs, then reconnects. Windows and each distro keep their own
 settings and sign-ins: nothing is copied, moved or deleted. On Windows, the
-sessions of the distro used before stay listed. If Nubols cannot start, its error screen offers
-the same choice.
+sessions of the distro used before stay listed when matching the folder. If
+Nubols cannot start, its error screen offers the same choice.
 
 Managed Claude lives in Windows app-local storage and survives replacement of
 the managed distro. Otherwise Nubols uses the Claude CLI of the selected Linux

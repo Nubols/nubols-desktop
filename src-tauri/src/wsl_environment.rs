@@ -1,4 +1,5 @@
-//! Where Nubols runs on Windows: natively, or inside a WSL distribution.
+//! Where sessions run on Windows: where their folder is, all natively, or all
+//! inside one WSL distribution.
 //! Never manages a user-owned distro.
 #![cfg_attr(not(windows), allow(dead_code))]
 use serde::{Deserialize, Serialize};
@@ -9,13 +10,21 @@ use tauri::Manager;
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Environment {
-    /// On Windows itself, without WSL.
+    /// On Windows itself, and in WSL for sessions in its folders.
+    Folder,
+    /// Everything on Windows itself.
     Windows,
     Managed,
     Existing {
         distro: String,
         user: Option<String>,
     },
+}
+impl Environment {
+    /// The runtime itself is the Windows one.
+    pub fn on_windows(&self) -> bool {
+        matches!(self, Environment::Folder | Environment::Windows)
+    }
 }
 static ACTIVE: Mutex<Option<Environment>> = Mutex::new(None);
 
@@ -35,7 +44,7 @@ pub fn user() -> Option<String> {
 }
 /// Nubols runs on Windows itself, so its paths are Windows paths.
 pub fn native() -> bool {
-    matches!(active(), Some(Environment::Windows))
+    matches!(active(), Some(environment) if environment.on_windows())
 }
 pub fn managed() -> bool {
     matches!(active(), Some(Environment::Managed))
@@ -69,7 +78,7 @@ pub fn validate(environment: &Environment, distributions: &[String]) -> Result<(
     Ok(())
 }
 /// The saved choice; else what an earlier version already set up, or
-/// NUBOLS_WSL_DISTRO names; else Windows itself.
+/// NUBOLS_WSL_DISTRO names; else each session where its folder is.
 pub fn first_selection(
     saved: Option<Environment>,
     existing_managed: bool,
@@ -82,7 +91,7 @@ pub fn first_selection(
                 .filter(|name| !name.trim().is_empty())
                 .map(|distro| Environment::Existing { distro, user: None })
         })
-        .unwrap_or(Environment::Windows)
+        .unwrap_or(Environment::Folder)
 }
 
 #[cfg(windows)]
@@ -167,6 +176,9 @@ test -d "$2" && test -w "$2" || { echo 'The Windows workspace is not writable fr
     /// What the runtime on Windows needs for folders in WSL: the Linux runtime,
     /// and the distribution used before, whose sessions stay listed.
     pub fn bridge(app: &tauri::AppHandle) -> Vec<(&'static str, String)> {
+        if matches!(active(), Some(Environment::Windows)) {
+            return vec![("NUBOLS_WSL_RUNTIME", "off".into())];
+        }
         let Ok(program) = super::super::runtime_binary(app) else {
             return Vec::new();
         };
@@ -196,9 +208,9 @@ test -d "$2" && test -w "$2" || { echo 'The Windows workspace is not writable fr
         Ok(path(app)?.with_file_name("wsl-previous.json"))
     }
     pub fn save(app: &tauri::AppHandle, environment: &Environment) -> Result<(), String> {
-        if *environment == Environment::Windows {
+        if environment.on_windows() {
             let before = selection(app)?;
-            if before != Environment::Windows {
+            if !before.on_windows() {
                 write(&previous_path(app)?, &before)?;
             }
         }
@@ -296,7 +308,7 @@ mod tests {
     use super::*;
     #[test]
     fn preserves_existing_installations_and_starts_new_ones_on_windows() {
-        assert_eq!(first_selection(None, false, None), Environment::Windows);
+        assert_eq!(first_selection(None, false, None), Environment::Folder);
         assert_eq!(first_selection(None, true, None), Environment::Managed);
         assert_eq!(
             first_selection(None, false, Some("Debian".into())),
@@ -345,6 +357,7 @@ mod tests {
     #[test]
     fn round_trips_preferences_and_rejects_unknown_modes() {
         for environment in [
+            Environment::Folder,
             Environment::Windows,
             Environment::Managed,
             Environment::Existing {

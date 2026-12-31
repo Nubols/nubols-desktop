@@ -29,7 +29,7 @@ pub fn translate(raw: &str, distro: &str) -> Result<String, String> {
     let normalized = plain(raw);
     if let Some((owner, path)) = distro_path(&normalized) {
         if !owner.eq_ignore_ascii_case(distro) {
-            return Err(format!("This folder belongs to WSL distribution '{owner}', but Nubols is using '{distro}'. Select '{owner}' in Settings → General, under Where Nubols runs, first."));
+            return Err(format!("This folder is in {owner} (WSL), but every session runs in {distro}. In Settings → General, under Where sessions run, choose Match the folder or {owner}."));
         }
         return Ok(format!("/{}", path.trim_start_matches('/')));
     }

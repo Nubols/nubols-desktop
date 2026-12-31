@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { environmentChoice, sameWslEnvironment } from '../src/wslEnvironment'
+import { environmentChoice, firstDistro, launchMode, MANAGED, sameWslEnvironment } from '../src/wslEnvironment'
 test('managed and existing environments remain distinct', () => {
   expect(sameWslEnvironment({ mode: 'managed' }, { mode: 'managed' })).toBe(true)
   expect(sameWslEnvironment({ mode: 'managed' }, { mode: 'existing', distro: 'Nubols', user: null })).toBe(false)
@@ -12,11 +12,24 @@ test('Windows itself is a choice of its own, without a distribution', () => {
 })
 test('switching distro or Linux user requires applying a different preference', () => {
   const current = { mode: 'existing' as const, distro: 'Ubuntu', user: 'jorge' }
-  expect(sameWslEnvironment(current, environmentChoice('existing', 'Ubuntu', 'jorge'))).toBe(true)
-  expect(sameWslEnvironment(current, environmentChoice('existing', 'Ubuntu', 'root'))).toBe(false)
-  expect(sameWslEnvironment(current, environmentChoice('existing', 'Debian', 'jorge'))).toBe(false)
+  expect(sameWslEnvironment(current, environmentChoice('wsl', 'Ubuntu', 'jorge'))).toBe(true)
+  expect(sameWslEnvironment(current, environmentChoice('wsl', 'Ubuntu', 'root'))).toBe(false)
+  expect(sameWslEnvironment(current, environmentChoice('wsl', 'Debian', 'jorge'))).toBe(false)
 })
 test('blank user means distribution default, not root', () => {
-  expect(environmentChoice('existing', 'Ubuntu', '  ')).toEqual({ mode: 'existing', distro: 'Ubuntu', user: null })
-  expect(environmentChoice('managed', 'Ubuntu', 'jorge')).toEqual({ mode: 'managed' })
+  expect(environmentChoice('wsl', 'Ubuntu', '  ')).toEqual({ mode: 'existing', distro: 'Ubuntu', user: null })
+  expect(environmentChoice('wsl', MANAGED, 'jorge')).toEqual({ mode: 'managed' })
+})
+test('a session runs where its folder is, or always on one side', () => {
+  expect(environmentChoice('folder', 'Ubuntu', 'jorge')).toEqual({ mode: 'folder' })
+  expect(launchMode({ mode: 'folder' })).toBe('folder')
+  expect(launchMode({ mode: 'windows' })).toBe('windows')
+  for (const selection of [{ mode: 'managed' as const }, { mode: 'existing' as const, distro: 'Debian', user: null }]) expect(launchMode(selection)).toBe('wsl')
+})
+test('the distribution offered first is the one in use, else one of the user', () => {
+  const status = (selection: Parameters<typeof launchMode>[0], distributions: string[]) => firstDistro({ selection, distributions, warning: null })
+  expect(status({ mode: 'folder' }, ['docker-desktop', 'Debian', 'Ubuntu'])).toBe('Ubuntu')
+  expect(status({ mode: 'folder' }, ['docker-desktop', 'Nubols'])).toBe(MANAGED)
+  expect(status({ mode: 'managed' }, ['Ubuntu'])).toBe(MANAGED)
+  expect(status({ mode: 'existing', distro: 'Debian', user: null }, ['Ubuntu', 'Debian'])).toBe('Debian')
 })

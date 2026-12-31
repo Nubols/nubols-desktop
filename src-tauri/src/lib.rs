@@ -269,9 +269,10 @@ const EXTRA_ORIGINS: &str = "http://127.0.0.1:5173";
 // terminal there.
 #[cfg(windows)]
 fn join_command(app: &tauri::AppHandle, workspace: &Path) -> Result<Command, String> {
-    if wsl_environment::windows::selection(app)? == wsl_environment::Environment::Windows {
+    let environment = wsl_environment::windows::selection(app)?;
+    if environment.on_windows() {
         let binary = windows_runtime::stage(app)?;
-        wsl_environment::activate(wsl_environment::Environment::Windows);
+        wsl_environment::activate(environment);
         let mut command = Command::new(binary);
         command
             .arg("--local-runtime")
