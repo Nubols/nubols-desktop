@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Machines } from './components/Machines'
 import { configureHost, machinePreferences, machineProviderServices, setHostTransport } from './runtime/host'
 import { runtimeKey, cloudAccount, cloudEnded, cloudName, rememberOpen, rememberShown, remoteTransport, shownMachines, restoreRuntimes, shareComputer, syncSharedComputer, type Remote } from './runtime/remote'
-import { beginCloudLoginInBrowser, cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
+import { cloudLoginEnded, onCloudLoginConnected } from './runtime/cloudLogin'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { DesktopTitleBar } from './components/layout/DesktopTitleBar'
 import { CONNECT_GROUP, NebulaBackground, PersonalDashboard, windowChromeStyle } from '@nebula/runtime-ui'
@@ -242,12 +242,6 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
   const [machinesOpening, setMachinesOpening] = useState({ times: 0, add: false })
   const machinesOpened = useCallback(() => { setMachinesOpening(({ times }) => ({ times, add: false })) }, [setMachinesOpening])
 
-  // Settings shows the code and waits; the browser opens where it is approved.
-  function logIntoCloud() {
-    void beginCloudLoginInBrowser()
-    setSettingsRequest({ section: 'machines' })
-  }
-
   async function disconnect(item: Remote) {
     await invoke('disconnect_remote', { id: item.id })
     setConnected(items => items.filter(other => other.id !== item.id))
@@ -310,7 +304,6 @@ export default function App({ transport: suppliedTransport, workspaceProps, star
             onSettingsShown={settingsShownChanged}
             enableWelcome={desktop && !remote}
             phoneAccount={phoneAccount}
-            onCloudLogin={desktop && !cloudId ? logIntoCloud : undefined}
             initialChat={selectedChat}
             initialFolder={selectedFolder}
             runtimeDirectory={desktop ? {
