@@ -1,4 +1,4 @@
-//! Fixed Claude CLI setup commands. On Windows itself they run in PowerShell.
+//! Fixed setup commands for the Claude and Antigravity CLIs. On Windows itself they run in PowerShell.
 //! For its own WSL distribution, Windows keeps tooling/auth outside its disposable WSL distro.
 use portable_pty::CommandBuilder;
 use serde::Deserialize;
@@ -9,6 +9,13 @@ use std::{fs, path::PathBuf};
 pub enum Action {
     Install,
     Login,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    Claude,
+    Antigravity,
 }
 
 const WRAPPER: &str = r#"#!/bin/sh
@@ -38,6 +45,14 @@ else
 fi
 "#;
 
+const ANTIGRAVITY_INSTALL: &str = r#"set -eu
+printf 'Installing Antigravity from the official Google installer...\n'
+script="$1/install-antigravity.sh"
+curl --proto '=https' --tlsv1.2 -fsSL https://antigravity.google/cli/install.sh -o "$script"
+bash "$script"
+"$HOME/.local/bin/agy" --version
+"#;
+
 const LOGIN: &str = r#"set -eu
 root=$1
 managed=$2
@@ -60,6 +75,14 @@ Write-Host 'Installing Claude Code from the official Anthropic installer...'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Invoke-RestMethod -UseBasicParsing https://claude.ai/install.ps1 | Invoke-Expression
 & (Join-Path $env:USERPROFILE '.local\bin\claude.exe') --version
+exit $LASTEXITCODE"#;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+const WINDOWS_ANTIGRAVITY_INSTALL: &str = r#"$ErrorActionPreference = 'Stop'
+Write-Host 'Installing Antigravity from the official Google installer...'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Invoke-RestMethod -UseBasicParsing https://antigravity.google/cli/install.ps1 | Invoke-Expression
+& (Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe') --version
 exit $LASTEXITCODE"#;
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -148,15 +171,21 @@ impl Control {
 
 pub fn command(
     app: &tauri::AppHandle,
+    provider: Provider,
     action: Action,
     id: &str,
 ) -> Result<(CommandBuilder, Control), String> {
+    // The runtime runs Antigravity's sign-in itself.
+    if provider == Provider::Antigravity && !matches!(action, Action::Install) {
+        return Err("Antigravity has no such setup step.".into());
+    }
     let root = root(app)?;
     let pid = root.join(format!("setup-{id}.pid"));
     #[cfg(windows)]
     if super::wsl_environment::native() {
         let mut cmd = CommandBuilder::new("powershell.exe");
         cmd.args(["-NoLogo", "-NoProfile", "-Command", match action {
+            Action::Install if provider == Provider::Antigravity => WINDOWS_ANTIGRAVITY_INSTALL,
             Action::Install => WINDOWS_INSTALL,
             Action::Login => WINDOWS_LOGIN,
         }]);
@@ -179,6 +208,7 @@ pub fn command(
         "no",
     );
     let script = match action {
+        Action::Install if provider == Provider::Antigravity => ANTIGRAVITY_INSTALL,
         Action::Install => INSTALL,
         Action::Login => LOGIN,
     };
@@ -352,6 +382,10 @@ chmod 700 "$HOME/.local/bin/claude"
         assert!(serde_json::from_str::<Action>("\"install\"").is_ok());
         assert!(serde_json::from_str::<Action>("\"login\"").is_ok());
         assert!(serde_json::from_str::<Action>("\"rm -rf /\"").is_err());
+        assert!(serde_json::from_str::<Provider>("\"antigravity\"").is_ok());
+        assert!(serde_json::from_str::<Provider>("\"another\"").is_err());
+        assert!(ANTIGRAVITY_INSTALL.contains("https://antigravity.google/cli/install.sh"));
+        assert!(WINDOWS_ANTIGRAVITY_INSTALL.contains("https://antigravity.google/cli/install.ps1"));
         assert!(INSTALL.contains("https://claude.ai/install.sh"));
         assert!(LOGIN.contains("auth login"));
         assert!(WINDOWS_INSTALL.contains("https://claude.ai/install.ps1"));

@@ -97,7 +97,7 @@ function RuntimeCliSetup({ route, label, action, transport, onExit }: SetupProps
     <div className="h-72 min-w-0 bg-[var(--color-surface-sidebar)] px-1">
       {action === 'login'
         ? <RuntimeLoginTerminal transport={transport} route={route} label={label} onOutput={output} onExit={onExit} />
-        : <DesktopTerminalSession active setupAction={action} onOutput={output} onExit={onExit} />}
+        : <DesktopTerminalSession active setupAction={action} setupProvider={route === '/auth/claude' ? 'claude' : 'antigravity'} onOutput={output} onExit={onExit} />}
     </div>
   </div>
 }

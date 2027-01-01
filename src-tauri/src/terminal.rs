@@ -55,14 +55,14 @@ fn windows_shell(workspace: &str) -> CommandBuilder {
     command
 }
 
-fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output: Channel<Output>, action: Option<super::claude_setup::Action>) -> Result<String, String> {
+fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output: Channel<Output>, action: Option<(super::claude_setup::Provider, super::claude_setup::Action)>) -> Result<String, String> {
     #[cfg(windows)]
     let workspace = super::runtime_path(std::path::Path::new(&workspace))?;
     let state = app.state::<Terminals>();
     let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
     if sessions.len() >= 8 { return Err("At most eight desktop terminals can be open".into()); }
     if action.is_some() && sessions.values().any(|session| session.setup.is_some()) {
-        return Err("Claude setup is already running. Finish or cancel it first.".into());
+        return Err("Another setup is already running. Finish or cancel it first.".into());
     }
     let id = super::random_token();
     let pair = native_pty_system().openpty(size(cols, rows)?).map_err(|e| e.to_string())?;
@@ -87,8 +87,8 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
         command
     };
     let mut setup = None;
-    if let Some(action) = action {
-        let (setup_command, control) = super::claude_setup::command(&app, action, &id)?;
+    if let Some((provider, action)) = action {
+        let (setup_command, control) = super::claude_setup::command(&app, provider, action, &id)?;
         command = setup_command;
         setup = Some(control);
     }
@@ -167,7 +167,7 @@ fn start(app: tauri::AppHandle, workspace: String, cols: u16, rows: u16, output:
         };
         let _ = output.send(Output { data: vec![], exited: true, exit_code, reason });
     });
-    if let Some(action) = action {
+    if let Some((_, action)) = action {
         let seconds = match action { super::claude_setup::Action::Install => 600, super::claude_setup::Action::Login => 300 };
         let timer_id = id.clone();
         std::thread::spawn(move || {
@@ -198,9 +198,9 @@ pub async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, super
 }
 #[tauri::command]
 pub async fn provider_setup_start(app: tauri::AppHandle, state: tauri::State<'_, super::RuntimeState>,
-                                  action: super::claude_setup::Action, cols: u16, rows: u16, output: Channel<Output>) -> Result<String, String> {
+                                  provider: super::claude_setup::Provider, action: super::claude_setup::Action, cols: u16, rows: u16, output: Channel<Output>) -> Result<String, String> {
     let workspace = state.config.lock().map_err(|e| e.to_string())?.clone()?.workspace;
-    tauri::async_runtime::spawn_blocking(move || start(app, workspace, cols, rows, output, Some(action))).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || start(app, workspace, cols, rows, output, Some((provider, action)))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

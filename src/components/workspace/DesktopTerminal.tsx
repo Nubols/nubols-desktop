@@ -103,9 +103,10 @@ export function DesktopTerminal({ active, agentTerminal, remote = false }: { act
   </section>
 }
 
-export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }: {
+export function DesktopTerminalSession({ active, setupAction, setupProvider = 'claude', onOutput, onExit }: {
   active: boolean
   setupAction?: 'install' | 'login'
+  setupProvider?: 'claude' | 'antigravity'
   onOutput?: (data: Uint8Array) => void
   onExit?: (result: { code?: number | null; reason?: string | null; error?: string }) => void
 }) {
@@ -210,7 +211,7 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
       }).catch(error => { if (!disposed) setStatus(String(error)) })
     })
     // Let StrictMode's probe cleanup cancel startup before creating a native job.
-    const startTimer = setTimeout(() => { void invoke<string>(setupAction ? 'provider_setup_start' : 'terminal_start', { ...startSize, output: channel, ...(setupAction ? { action: setupAction } : {}) })
+    const startTimer = setTimeout(() => { void invoke<string>(setupAction ? 'provider_setup_start' : 'terminal_start', { ...startSize, output: channel, ...(setupAction ? { provider: setupProvider, action: setupAction } : {}) })
       .then(session => {
         if (disposed || exited) { void invoke('terminal_close', { id: session }).catch(() => {}); return }
         id = session
@@ -241,7 +242,7 @@ export function DesktopTerminalSession({ active, setupAction, onOutput, onExit }
       terminalRef.current = null
       if (id) void invoke('terminal_close', { id }).catch(() => {})
     }
-  }, [generation, setupAction])
+  }, [generation, setupAction, setupProvider])
 
   useEffect(() => {
     activeRef.current = active

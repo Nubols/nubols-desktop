@@ -7,6 +7,8 @@ import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readClipboardImage } from './clipboard'
 import { defaultFolder } from './desktopRuntime'
 import { savedZoom, setZoom } from '../zoom'
+import { launchMode } from '../wslEnvironment'
+import { lastWslEnvironment } from './wslEnvironmentStatus'
 import { DesktopAntigravitySetup, DesktopClaudeSetup } from '../components/workspace/DesktopClaudeSetup'
 
 // The packaged UI of 0.3.3 does not know these yet; the next one does.
@@ -18,6 +20,7 @@ interface NewServices {
   saveFile: (name: string, content: Blob) => Promise<void>
   replaceContextMenu: boolean
   readonly defaultFolder?: string
+  readonly claudeEnvironmentLabel: string
 }
 
 function newServices(remote: string | null): NewServices {
@@ -34,6 +37,8 @@ function newServices(remote: string | null): NewServices {
     },
     replaceContextMenu: true,
     get defaultFolder() { return defaultFolder() },
+    // Read when shown: on Windows it is known only once its setting was read.
+    get claudeEnvironmentLabel() { return environmentLabel(remote) },
   }
 }
 
@@ -55,16 +60,19 @@ export function machinePreferences(remote: string | null): Pick<Storage, 'getIte
   } : localStorage
 }
 
-const environmentLabel = (remote: string | null) => remote
-  ? 'this remote environment'
-  : navigator.userAgent.includes('Windows') ? 'the environment where Nubols runs' : 'this computer'
+const environmentLabel = (remote: string | null) => {
+  if (remote) return 'this remote environment'
+  if (!navigator.userAgent.includes('Windows')) return 'this computer'
+  const status = lastWslEnvironment()
+  return status ? launchMode(status.selection) === 'wsl' ? 'WSL' : 'Windows' : 'the environment where Nubols runs'
+}
 
 /** Provider sign-ins on a machine that is not the one in use. */
 export function machineProviderServices(remote: string | null, transport: RuntimeTransport) {
   return {
     claudeSetup: (props: ClaudeSetupProps) => createElement(DesktopClaudeSetup, { ...props, transport }),
     antigravitySetup: (props: ClaudeSetupProps) => createElement(DesktopAntigravitySetup, { ...props, transport }),
-    claudeEnvironmentLabel: environmentLabel(remote),
+    get claudeEnvironmentLabel() { return environmentLabel(remote) },
   }
 }
 
@@ -74,7 +82,6 @@ export function configureHost(remote: string | null) {
     interceptExternalLinks: true,
     claudeSetup: DesktopClaudeSetup,
     antigravitySetup: DesktopAntigravitySetup,
-    claudeEnvironmentLabel: environmentLabel(remote),
     readClipboardImage,
     openExternalUrl: openUrl,
     chooseDirectory: remote ? undefined : () => invoke<string | null>('pick_project_directory'),
